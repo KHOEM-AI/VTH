@@ -27,9 +27,10 @@ import() { # category, extension regex, source folders...
   echo "$category: +$count"
 }
 
-import photos    'jpg|jpeg|png|gif|webp'              dcim/Camera pictures
-import videos    'mp4|mov|mkv|webm|avi|3gp'           dcim/Camera movies
-import audio     'mp3|wav|m4a|ogg|flac|aac|opus'      music podcasts
-import documents 'pdf|txt|md|doc|docx'                documents
+
+import photos    'jpg|jpeg|png|gif|webp'            dcim/Camera pictures
+import videos    'mp4|mov|mkv|webm|avi|3gp'         dcim/Camera movies movies/Telegram dcim/Screenshots downloads
+import audio     'mp3|wav|m4a|ogg|flac|aac|opus'    music podcasts downloads
+import documents 'pdf|txt|md|doc|docx'              documents downloads
 
 bash generate-manifest.sh
