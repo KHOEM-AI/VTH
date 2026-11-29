@@ -2,3 +2,12 @@ node_modules
 dist
 .DS_Store
 *.local
+public/photos
+public/videos
+public/audio
+public/documents
+public/code
+public/archive
+public/manifest.json
+state.json
+index.html.bak-*
