@@ -113,6 +113,10 @@ export default function App() {
   const [storageLoading, setStorageLoading] = useState(false);
   const [storageUploading, setStorageUploading] = useState(false);
   const [storageError, setStorageError] = useState("");
+  const [previewFile, setPreviewFile] = useState<KIFile | null>(null);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState("");
   const [previewCert, setPreviewCert] = useState<Certificate | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -241,6 +245,52 @@ export default function App() {
   useEffect(() => {
     if (section === "Storage") void refreshStorage();
   }, [section]);
+
+  useEffect(() => {
+    if (!previewFile) {
+      setPreviewUrl("");
+      setPreviewError("");
+      return;
+    }
+
+    const controller = new AbortController();
+    let objectUrl = "";
+
+    setPreviewUrl("");
+    setPreviewError("");
+    setPreviewLoading(true);
+
+    fetch(`/ki-api/v1/files/${encodeURIComponent(previewFile.id)}`, {
+      cache: "no-store",
+      signal: controller.signal
+    })
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error(`Preview failed (HTTP ${response.status})`);
+        }
+        return response.blob();
+      })
+      .then((blob) => {
+        if (controller.signal.aborted) return;
+        objectUrl = URL.createObjectURL(blob);
+        setPreviewUrl(objectUrl);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setPreviewError(
+            error instanceof Error ? error.message : "Could not preview this file"
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setPreviewLoading(false);
+      });
+
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [previewFile]);
 
   const categories = [
     { name: "Photos", key: "photos", icon: "image" },
@@ -495,6 +545,12 @@ export default function App() {
                       <small>{new Date(file.created).toLocaleString()}</small>
                     </div>
                     <div className="storage-file-actions">
+                      <button
+                        className="text-button"
+                        onClick={() => setPreviewFile(file)}
+                      >
+                        Preview
+                      </button>
                       <a
                         className="text-button"
                         href={`/ki-api/v1/files/${encodeURIComponent(file.id)}`}
@@ -530,6 +586,76 @@ export default function App() {
 
         <footer className="footer"><span>DATA STORAGE SYSTEM</span><span>PERSONAL DIGITAL STORAGE · VTH</span></footer>
       </main>
+
+      {previewFile && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setPreviewFile(null)}
+        >
+          <div
+            className="storage-preview-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Preview ${previewFile.name}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              className="modal-close"
+              onClick={() => setPreviewFile(null)}
+              aria-label="Close preview"
+            >
+              <Icon name="close" />
+            </button>
+
+            <h3>{previewFile.name}</h3>
+            <p>
+              {formatSize(previewFile.size)} · {previewFile.type || "Unknown type"}
+            </p>
+
+            {previewLoading && <p>Loading preview...</p>}
+            {previewError && (
+              <p className="storage-error" role="alert">{previewError}</p>
+            )}
+
+            {previewUrl && previewFile.type.startsWith("image/") && (
+              <img src={previewUrl} alt={previewFile.name} />
+            )}
+
+            {previewUrl && previewFile.type.startsWith("video/") && (
+              <video src={previewUrl} controls playsInline
+                style={{ maxWidth: "100%", maxHeight: "65vh" }} />
+            )}
+
+            {previewUrl && previewFile.type.startsWith("audio/") && (
+              <audio src={previewUrl} controls style={{ width: "100%" }} />
+            )}
+
+            {previewUrl && previewFile.type === "application/pdf" && (
+              <iframe
+                src={previewUrl}
+                title={previewFile.name}
+                style={{ width: "100%", height: "65vh", border: 0 }}
+              />
+            )}
+
+            {previewUrl &&
+              !previewFile.type.startsWith("image/") &&
+              !previewFile.type.startsWith("video/") &&
+              !previewFile.type.startsWith("audio/") &&
+              previewFile.type !== "application/pdf" && (
+                <p>Preview is not available for this file type. Use Download instead.</p>
+              )}
+
+            <a
+              className="text-button"
+              href={previewUrl || `/ki-api/v1/files/${encodeURIComponent(previewFile.id)}`}
+              download={previewFile.name}
+            >
+              Download file
+            </a>
+          </div>
+        </div>
+      )}
 
       {previewCert && (
         <div className="modal-backdrop" onClick={() => setPreviewCert(null)}>
