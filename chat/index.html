@@ -7,6 +7,8 @@ header,footer,#call{padding:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:
 #log{flex:1;overflow:auto;padding:8px}#log p{background:#17293a;padding:8px;border-radius:8px;margin:6px 0;overflow-wrap:anywhere}
 input{flex:1;min-width:0}input,button,select{font-size:16px;padding:8px;border-radius:8px;border:0}
 video{width:48%;background:#000;max-height:30vh}audio{display:block;max-width:100%}
+#list{display:flex;gap:6px;overflow-x:auto;padding:4px 8px;flex:none}#list button{white-space:nowrap}#list .on,#auth button{background:#3b82f6;color:#fff}
+#auth input,#auth button{padding:14px}#auth #reg{background:#334155}#auth h2{text-align:center}
 </style></head><body>
 <form id="auth" style="position:fixed;inset:0;background:#0b1620;padding:24px;display:none;flex-direction:column;gap:10px;justify-content:center;z-index:9">
 <h2>VTH Chat</h2><input id="u" placeholder="ឈ្មោះ" autocomplete="username" style="flex:0"><input id="pw" type="password" placeholder="Password (8 តួ+)" style="flex:0">
@@ -37,6 +39,28 @@ function rooms(d) {
   box.value = list.some(([v]) => v === old) ? old : "all";
   render();
 }
+const bar = document.createElement("div");
+bar.id = "list"; $("log").before(bar); $("room").hidden = true;
+let drawn = "";
+function draw() {
+  const key = "read:" + me, read = JSON.parse(localStorage.getItem(key) || "{}"), cur = $("room").value;
+  const mine = msgs.filter((m) => keyOf(m) === cur);
+  if (mine.length) read[cur] = mine[mine.length - 1].id;
+  localStorage.setItem(key, JSON.stringify(read));
+  const items = [...$("room").options].map((o) => {
+    const n = msgs.filter((m) => keyOf(m) === o.value && m.from !== me && m.id > (read[o.value] || 0)).length;
+    return [o.value, o.text + (n ? " 🔴" + n : ""), o.value === cur];
+  });
+  if (JSON.stringify(items) === drawn) return;
+  drawn = JSON.stringify(items);
+  bar.replaceChildren(...items.map(([value, text, on]) => {
+    const b = document.createElement("button");
+    b.textContent = text;
+    if (on) b.className = "on";
+    b.onclick = () => { $("room").value = value; render(); draw(); };
+    return b;
+  }));
+}
 function show(m) {
   const p = document.createElement("p");
   p.textContent = m.from + ": " + m.text;
@@ -64,6 +88,7 @@ async function poll() {
     const key = d.groups.map((g) => g.id).join();
     if (key !== groupKey) { groupKey = key; since = 0; msgs = []; $("log").replaceChildren(); }
     else d.messages.forEach((m) => { since = m.id; add(m); });
+    draw();
     const names = d.online.filter((n) => n !== me);
     if (names.join() !== [...$("who").options].map((o) => o.value).join()) {
       const old = $("who").value;
