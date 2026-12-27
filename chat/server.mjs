@@ -64,14 +64,15 @@ function login(req, res, b, isNew) {
     fs.writeFileSync(p("users.json"), JSON.stringify(Object.fromEntries(users)), { mode: 0o600 });
   } else if (!u || !timingSafeEqual(hash(pw, u.salt), Buffer.from(u.hash, "hex"))) return json(res, 401, { error: "ឈ្មោះ ឬ password ខុស" });
   const token = randomBytes(24).toString("hex");
-  sessions.set(token, name);
+  sessions.set(token, { name, exp: Date.now() + 7 * 864e5 });
   const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
-  json(res, 200, { name }, { "Set-Cookie": `s=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000${secure}` });
+  json(res, 200, { name }, { "Set-Cookie": `s=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}` });
 }
 
 http.createServer((req, res) => {
   const url = new URL(req.url, "http://x");
-  const name = sessions.get(/(?:^|; )s=([a-f0-9]+)/.exec(req.headers.cookie || "")?.[1]);
+  const session = sessions.get(/(?:^|; )s=([a-f0-9]+)/.exec(req.headers.cookie || "")?.[1]);
+  const name = session && session.exp > Date.now() ? session.name : undefined;
   if (req.method === "GET" && url.pathname === "/") {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     return res.end(read("index.html", ""));
@@ -84,6 +85,12 @@ http.createServer((req, res) => {
       let b;
       try { b = JSON.parse(Buffer.concat(parts).toString()) || {}; } catch { return json(res, 400, {}); }
       if (url.pathname === "/login" || url.pathname === "/register") return login(req, res, b, url.pathname === "/register");
+      if (url.pathname === "/logout") {
+        for (const [t, v] of sessions) if (v.name === name) sessions.delete(t);
+        seen.delete(name); inbox.delete(name);
+        return json(res, 200, {}, { "Set-Cookie": "s=; Path=/; Max-Age=0" });
+      }
+      if (url.pathname === "/signal" && (size > 20000 || limited("sig:" + name, 300, 6e4))) return json(res, 429, {});
       if (url.pathname === "/send") {
         if (limited("send:" + name, 30, 6e4)) return json(res, 429, { error: "ផ្ញើញឹកពេក" });
         const m = { id: nextId(), from: name, text: String(b.text || "").slice(0, 4000), media: store(b.file || b.audio) || undefined };

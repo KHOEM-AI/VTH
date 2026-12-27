@@ -12,7 +12,7 @@ video{width:48%;background:#000;max-height:30vh}audio{display:block;max-width:10
 <h2>VTH Chat</h2><input id="u" placeholder="ឈ្មោះ" autocomplete="username" style="flex:0"><input id="pw" type="password" placeholder="Password (8 តួ+)" style="flex:0">
 <input id="inv" placeholder="លេខកូដអញ្ជើញ (តែពេលចុះឈ្មោះ)" style="flex:0"><button>ចូល</button><button type="button" id="reg">ចុះឈ្មោះ</button></form>
 <header><b id="me"></b><select id="who"></select>
-<button id="voice">📞 ខល</button><button id="video">🎥 វីដេអូ</button><button id="end">⛔ បិទ</button></header>
+<button id="voice">📞 ខល</button><button id="video">🎥 វីដេអូ</button><button id="out">🚪 ចាកចេញ</button><button id="end">⛔ បិទ</button></header>
 <div id="call" hidden><video id="mine" autoplay playsinline muted></video><video id="theirs" autoplay playsinline></video></div>
 <div id="log"></div>
 <footer><input id="text" placeholder="សរសេរសារ..."><button id="send">ផ្ញើ</button><input id="pick" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" hidden><button id="clip">📷</button><button id="rec">🎤</button></footer>
@@ -101,6 +101,7 @@ async function call(video) {
     await signal({ offer: pc.localDescription, video });
   } catch (err) { alert(err.message); hang(); }
 }
+$("out").onclick = async () => { hang(); await post("/logout", {}); location.reload(); };
 $("voice").onclick = () => call(false);
 $("video").onclick = () => call(true);
 $("end").onclick = () => { if (peer) signal({ bye: true }); hang(); };

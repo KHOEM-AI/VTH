@@ -33,4 +33,6 @@ test("chat server", async (t) => {
   assert.deepEqual(messages.map((m) => m.text), ["សួស្តី", ""]);
   assert.equal((await fetch(`${base}/media/${messages[1].media}`, { headers: { cookie } })).status, 200);
   assert.equal((await fetch(`${base}/media/${messages[1].media}`)).status, 401);
+  assert.equal((await post("/logout", {})).status, 200);
+  assert.equal((await fetch(base + "/poll", { headers: { cookie } })).status, 401);
 });
