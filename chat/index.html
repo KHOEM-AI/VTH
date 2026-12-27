@@ -102,7 +102,7 @@ async function onSignal({ from, data }) {
     await pc.setLocalDescription(await pc.createAnswer());
     await signal({ answer: pc.localDescription });
     await flush();
-  } else if (from !== peer && !data.ice) return;
+  } else if (from !== peer) return;
   else if (data.answer) { await pc.setRemoteDescription(data.answer); await flush(); }
   else if (data.ice) { pc?.remoteDescription ? await pc.addIceCandidate(data.ice) : waiting.push(data.ice); }
   else if (data.bye) hang();

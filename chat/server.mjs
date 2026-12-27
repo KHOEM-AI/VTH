@@ -54,13 +54,13 @@ const hash = (pw, salt) => scryptSync(pw, salt, 32);
 const json = (res, code, body, head = {}) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store", ...head }); res.end(JSON.stringify(body)); };
 
 function login(req, res, b, isNew) {
-  const name = String(b.name || "").trim(), pw = String(b.password || "").slice(0, 200);
-  if (limited("auth", 60, 6e5) || limited("auth:" + name, 10, 6e5)) return json(res, 429, { error: "សាកច្រើនពេក រង់ចាំ 10 នាទី" });
+  const name = String(b.name || "").normalize("NFC").trim(), pw = String(b.password || "").slice(0, 200);
+  if (limited("ip:" + (req.headers["cf-connecting-ip"] || "local"), 30, 6e5) || limited("auth:" + name + ":" + (req.headers["cf-connecting-ip"] || "local"), 10, 6e5) || limited("auth", 600, 6e5)) return json(res, 429, { error: "សាកច្រើនពេក រង់ចាំ 10 នាទី" });
   let u = users.get(name);
   if (isNew) {
     if (b.invite !== INVITE || !INVITE) return json(res, 403, { error: "លេខកូដអញ្ជើញខុស" });
     if (!/^[\p{L}\p{M}\p{N}_ -]{2,30}$/u.test(name) || pw.length < 8) return json(res, 400, { error: "ឈ្មោះ 2-30 តួ, password យ៉ាងតិច 8 តួ" });
-    if (u) return json(res, 409, { error: "ឈ្មោះនេះមានគេប្រើហើយ" });
+    if (u || [...users.keys()].some((n) => n.toLowerCase() === name.toLowerCase())) return json(res, 409, { error: "ឈ្មោះនេះមានគេប្រើហើយ" });
     const salt = randomBytes(16).toString("hex");
     u = { salt, hash: hash(pw, salt).toString("hex") };
     users.set(name, u);
@@ -74,7 +74,7 @@ function login(req, res, b, isNew) {
 }
 
 http.createServer((req, res) => {
-  const url = new URL(req.url, "http://x");
+  const url = new URL("http://x/" + req.url.replace(/^\/+/, ""));
   const session = sessions.get(/(?:^|; )s=([a-f0-9]+)/.exec(req.headers.cookie || "")?.[1]);
   const name = session && session.exp > Date.now() ? session.name : undefined;
   if (req.method === "GET" && url.pathname === "/") {
@@ -87,7 +87,7 @@ http.createServer((req, res) => {
     req.on("data", (c) => { size += c.length; if (size > (name ? 7.5e6 : 2000)) req.destroy(); else parts.push(c); });
     return req.on("end", () => {
       let b;
-      try { b = JSON.parse(Buffer.concat(parts).toString()) || {}; } catch { return json(res, 400, {}); }
+      try { b = JSON.parse(Buffer.concat(parts).toString(), (k, v) => { if (k === "toString" || k === "valueOf") throw 0; return v; }) || {}; } catch { return json(res, 400, {}); }
       if (url.pathname === "/login" || url.pathname === "/register") return login(req, res, b, url.pathname === "/register");
       if (url.pathname === "/logout") {
         for (const [t, v] of sessions) if (v.name === name) sessions.delete(t);
@@ -125,7 +125,7 @@ http.createServer((req, res) => {
         history.push(m); save();
       } else if (url.pathname === "/signal") {
         const q = inbox.get(b.to) || [];
-        if (users.has(b.to) && q.length < 200) inbox.set(b.to, [...q, { from: name, data: b.data }]);
+        if (users.has(b.to) && q.length < 200 && q.filter((s) => s.from === name).length < 50) inbox.set(b.to, [...q, { from: name, data: b.data }]);
       }
       json(res, 200, {});
     });
