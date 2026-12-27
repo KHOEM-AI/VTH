@@ -1,6 +1,6 @@
 import http from "node:http";
 import fs from "node:fs";
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const dir = fileURLToPath(new URL(".", import.meta.url));
@@ -14,7 +14,14 @@ const MIME = Object.fromEntries(Object.entries(TYPES).map(([m, e]) => [e, m]));
 fs.mkdirSync(p("media"), { recursive: true });
 
 const users = new Map(Object.entries(JSON.parse(read("users.json", "").trim() || "{}")));
-const sessions = new Map(), seen = new Map(), inbox = new Map(), hits = new Map();
+const sid = (t) => createHash("sha256").update(String(t)).digest("hex");
+function saveSessions() {
+  fs.writeFileSync(p("sessions.tmp"), JSON.stringify(Object.fromEntries(sessions)), { mode: 0o600 });
+  fs.renameSync(p("sessions.tmp"), p("sessions.json"));
+}
+let stored = {};
+try { stored = JSON.parse(read("sessions.json", "{}")); } catch {}
+const sessions = new Map(Object.entries(stored).filter(([, v]) => v.exp > Date.now() && users.has(v.name))), seen = new Map(), inbox = new Map(), hits = new Map();
 let history = read("messages.jsonl", "").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
 let last = history.reduce((a, m) => Math.max(a, m.id || 0), 0);
 const nextId = () => (last = Math.max(Date.now(), last + 1));
@@ -96,14 +103,15 @@ function login(req, res, b, isNew) {
     fs.renameSync(p("users.tmp"), p("users.json"));
   } else if (!u || !timingSafeEqual(hash(pw, u.salt), Buffer.from(u.hash, "hex"))) return json(res, 401, { error: "ឈ្មោះ ឬ password ខុស" });
   const token = randomBytes(24).toString("hex");
-  sessions.set(token, { name, exp: Date.now() + 7 * 864e5 });
+  sessions.set(sid(token), { name, exp: Date.now() + 7 * 864e5 });
+  saveSessions();
   const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
   json(res, 200, { name }, { "Set-Cookie": `s=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}` });
 }
 
 http.createServer((req, res) => {
   const url = new URL("http://x/" + req.url.replace(/^\/+/, ""));
-  const session = sessions.get(/(?:^|; )s=([a-f0-9]+)/.exec(req.headers.cookie || "")?.[1]);
+  const session = sessions.get(sid(/(?:^|; )s=([a-f0-9]+)/.exec(req.headers.cookie || "")?.[1]));
   const name = session && session.exp > Date.now() ? session.name : undefined;
   if (req.method === "GET" && url.pathname === "/") {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
@@ -119,6 +127,7 @@ http.createServer((req, res) => {
       if (url.pathname === "/login" || url.pathname === "/register") return login(req, res, b, url.pathname === "/register");
       if (url.pathname === "/logout") {
         for (const [t, v] of sessions) if (v.name === name) sessions.delete(t);
+        saveSessions();
         end(name); seen.delete(name); inbox.delete(name);
         return json(res, 200, {}, { "Set-Cookie": "s=; Path=/; Max-Age=0" });
       }

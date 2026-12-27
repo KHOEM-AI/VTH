@@ -30,4 +30,5 @@ for f in users.json messages.jsonl groups.json media; do if [ -e "$f" ]; then mv
 NEW=1
 mv "$T"/* .
 DONE=1
+rm -f sessions.json
 echo "✔ ស្ដាររួច រត់ ~/VTH/ai.sh restart"
