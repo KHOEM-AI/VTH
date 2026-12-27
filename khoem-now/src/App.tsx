@@ -50,7 +50,7 @@ const NAV: { name: Section; icon: string; detail: string }[] = [
   { name: "Dashboard", icon: "grid", detail: "Overview" },
   { name: "Photos", icon: "image", detail: "Image collection" },
   { name: "Videos", icon: "video", detail: "Video library" },
-  ...(location.hostname === "127.0.0.1" ? [{ name: "Chat" as Section, icon: "video", detail: "Video Call" }] : []),
+  { name: "Chat", icon: "video", detail: "Video Call" },
   { name: "Music", icon: "music", detail: "Audio collection" },
   { name: "Documents", icon: "file", detail: "Personal documents" },
   { name: "Code", icon: "code", detail: "Code library" },
@@ -246,7 +246,19 @@ export default function App() {
   useEffect(() => {
     if (section !== "Chat") return;
     setSection("Dashboard");
-    window.location.assign("http://127.0.0.1:8600/");
+    if (location.hostname === "127.0.0.1") {
+      window.location.assign("http://127.0.0.1:8600/");
+      return;
+    }
+    const saved = localStorage.getItem("vth-chat-url") ?? "";
+    const url = window.prompt("បិទភ្ជាប់ Link Chat", saved)?.trim();
+    if (!url) return;
+    if (!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com\/?$/.test(url)) {
+      window.alert("Link មិនត្រឹមត្រូវ");
+      return;
+    }
+    localStorage.setItem("vth-chat-url", url);
+    window.location.assign(url);
   }, [section]);
 
   useEffect(() => {
