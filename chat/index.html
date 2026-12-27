@@ -214,6 +214,8 @@ async function auth(path) {
   if (!r.ok) alert((await r.json()).error || "មានបញ្ហា");
   else $("pw").value = "";
 }
-$("auth").onsubmit = (e) => { e.preventDefault(); auth("/login"); };
+$("auth").onsubmit = (e) => { e.preventDefault(); auth("/enter"); };
+$("pw").hidden = $("reg").hidden = $("out").hidden = true;
+if (location.hostname === "127.0.0.1") $("inv").hidden = true;
 $("reg").onclick = () => auth("/register");
 </script></body></html>

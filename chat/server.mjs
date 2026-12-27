@@ -111,6 +111,27 @@ function login(req, res, b, isNew) {
   json(res, 200, { name }, { "Set-Cookie": `s=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}` });
 }
 
+function enter(req, res, b) {
+  const name = String(b.name || "").normalize("NFC").trim(), ip = req.headers["cf-connecting-ip"];
+  if (limited("enter:" + (ip || "local"), 20, 6e5)) return json(res, 429, { error: "សាកច្រើនពេក" });
+  if (ip && (!INVITE || b.invite !== INVITE)) return json(res, 403, { error: "សូមបើកតាម Link ចុះឈ្មោះ" });
+  if (!/^[\p{L}\p{M}\p{N}_ -]{2,30}$/u.test(name)) return json(res, 400, { error: "ឈ្មោះ 2-30 តួ" });
+  const known = [...users.keys()].find((n) => n.toLowerCase() === name.toLowerCase());
+  let fresh = false; try { fresh = Date.now() - fs.statSync(p("open")).mtimeMs < 6e5; } catch {}
+  if (known && ip && !(fresh && users.get(known).nameOnly)) return json(res, 409, { error: "ឈ្មោះនេះមានគេប្រើហើយ" });
+  if (!known) {
+    if (users.size >= 200) return json(res, 429, { error: "អ្នកប្រើពេញហើយ" });
+    users.set(name, { salt: "", hash: randomBytes(32).toString("hex"), nameOnly: true });
+    fs.writeFileSync(p("users.tmp"), JSON.stringify(Object.fromEntries(users)), { mode: 0o600 });
+    fs.renameSync(p("users.tmp"), p("users.json"));
+  }
+  const token = randomBytes(24).toString("hex");
+  sessions.set(sid(token), { name: known || name, exp: Date.now() + 365 * 864e5 });
+  saveSessions();
+  const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
+  json(res, 200, {}, { "Set-Cookie": `s=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${secure}` });
+}
+
 http.createServer((req, res) => {
   const url = new URL("http://x/" + req.url.replace(/^\/+/, ""));
   const session = sessions.get(sid(/(?:^|; )s=([a-f0-9]+)/.exec(req.headers.cookie || "")?.[1]));
@@ -120,12 +141,13 @@ http.createServer((req, res) => {
     return res.end(read("index.html", ""));
   }
   if (req.method === "POST" && req.headers["content-type"] === "application/json") {
-    if (!name && !["/login", "/register"].includes(url.pathname)) return json(res, 401, {});
+    if (!name && !["/login", "/register", "/enter"].includes(url.pathname)) return json(res, 401, {});
     const parts = []; let size = 0;
     req.on("data", (c) => { size += c.length; if (size > (name ? 7.5e6 : 2000)) req.destroy(); else parts.push(c); });
     return req.on("end", () => {
       let b;
       try { b = JSON.parse(Buffer.concat(parts).toString(), (k, v) => { if (k === "toString" || k === "valueOf") throw 0; return v; }) || {}; } catch { return json(res, 400, {}); }
+      if (url.pathname === "/enter") return enter(req, res, b);
       if (url.pathname === "/login" || url.pathname === "/register") return login(req, res, b, url.pathname === "/register");
       if (url.pathname === "/logout") {
         for (const [t, v] of sessions) if (v.name === name) sessions.delete(t);
