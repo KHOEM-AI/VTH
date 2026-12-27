@@ -27,6 +27,8 @@ let last = history.reduce((a, m) => Math.max(a, m.id || 0), 0);
 const nextId = () => (last = Math.max(Date.now(), last + 1));
 const groups = new Map(Object.entries(JSON.parse(read("groups.json", "").trim() || "{}")));
 const inGroup = (g, u) => !!groups.get(g)?.members.includes(u);
+const blocks = new Map(Object.entries(JSON.parse(read("blocks.json", "").trim() || "{}")));
+const blocked = (a, b) => !!(blocks.get(a)?.includes(b) || blocks.get(b)?.includes(a));
 const canSee = (m, u) => m.to ? m.from === u || m.to === u : m.group ? inGroup(m.group, u) : true;
 const calls = new Map();
 const live = (c, u) => c.answered ? [u, c.peer].every((n) => Date.now() - (seen.get(n) || 0) < 6e4) : Date.now() - c.at < 6e4;
@@ -153,15 +155,25 @@ http.createServer((req, res) => {
         fs.renameSync(p("groups.tmp"), p("groups.json"));
         return json(res, 200, {});
       }
+      if (url.pathname === "/block") {
+        const user = String(b.user || "");
+        if (!users.has(user) || user === name) return json(res, 400, {});
+        const list = (blocks.get(name) || []).filter((u) => u !== user);
+        blocks.set(name, b.block ? [...list, user] : list);
+        if (b.block && calls.get(name)?.peer === user) end(name);
+        fs.writeFileSync(p("blocks.tmp"), JSON.stringify(Object.fromEntries(blocks)), { mode: 0o600 });
+        fs.renameSync(p("blocks.tmp"), p("blocks.json"));
+        return json(res, 200, {});
+      }
       if (url.pathname === "/send") {
         if (limited("send:" + name, 30, 6e4)) return json(res, 429, { error: "ផ្ញើញឹកពេក" });
         const to = b.to ? String(b.to) : undefined, group = b.group ? String(b.group) : undefined;
-        if ((to && group) || (to && (to === name || !users.has(to))) || (group && !inGroup(group, name))) return json(res, 403, {});
+        if ((to && group) || (to && (to === name || !users.has(to) || blocked(name, to))) || (group && !inGroup(group, name))) return json(res, 403, {});
         const m = { id: nextId(), from: name, text: String(b.text || "").slice(0, 4000), media: store(b.file || b.audio) || undefined, to, group };
         if (!m.text && !m.media) return json(res, 400, { error: "សារទទេ" });
         history.push(m); save();
       } else if (url.pathname === "/signal") {
-        if (!allow(name, b.to, b.data)) return json(res, 403, {});
+        if (blocked(name, b.to) || !allow(name, b.to, b.data)) return json(res, 403, {});
         const q = inbox.get(b.to) || [];
         if (users.has(b.to) && q.length < 200 && q.filter((s) => s.from === name).length < 50) inbox.set(b.to, [...q, { from: name, data: b.data }]);
       }
@@ -174,7 +186,7 @@ http.createServer((req, res) => {
     seen.set(name, Date.now());
     const signals = inbox.get(name) || [];
     inbox.delete(name);
-    return json(res, 200, { name, signals, users: [...users.keys()], groups: [...groups].filter(([g]) => inGroup(g, name)).map(([g, v]) => ({ id: g, name: v.name })), messages: history.filter((m) => m.id > after && canSee(m, name)), online: [...seen].filter(([, t]) => Date.now() - t < 10000).map(([n]) => n) });
+    return json(res, 200, { name, signals, blocked: blocks.get(name) || [], users: [...users.keys()], groups: [...groups].filter(([g]) => inGroup(g, name)).map(([g, v]) => ({ id: g, name: v.name })), messages: history.filter((m) => m.id > after && canSee(m, name)), online: [...seen].filter(([, t]) => Date.now() - t < 10000).map(([n]) => n) });
   }
   if (url.pathname === "/ice") {
     let turn = []; try { turn = JSON.parse(read("turn.json", "[]")); } catch {}

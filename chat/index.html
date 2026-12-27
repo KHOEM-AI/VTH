@@ -13,7 +13,7 @@ video{width:48%;background:#000;max-height:30vh}audio{display:block;max-width:10
 <form id="auth" style="position:fixed;inset:0;background:#0b1620;padding:24px;display:none;flex-direction:column;gap:10px;justify-content:center;z-index:9">
 <h2>VTH Chat</h2><input id="u" placeholder="ឈ្មោះ" autocomplete="username" style="flex:0"><input id="pw" type="password" placeholder="Password (8 តួ+)" style="flex:0">
 <input id="inv" placeholder="លេខកូដអញ្ជើញ (តែពេលចុះឈ្មោះ)" style="flex:0"><button>ចូល</button><button type="button" id="reg">ចុះឈ្មោះ</button></form>
-<header><b id="me"></b><select id="room"></select><button id="newg">➕ ក្រុម</button><button id="editg">👥</button><select id="who"></select>
+<header><b id="me"></b><select id="room"></select><button id="newg">➕ ក្រុម</button><button id="editg">👥</button><button id="block">🚫</button><select id="who"></select>
 <button id="voice">📞 ខល</button><button id="video">🎥 វីដេអូ</button><button id="out">🚪 ចាកចេញ</button><button id="end">⛔ បិទ</button></header>
 <div id="call" hidden><video id="mine" autoplay playsinline muted></video><video id="theirs" autoplay playsinline></video></div>
 <div id="log"></div>
@@ -83,7 +83,7 @@ async function poll() {
     if (!r.ok) throw new Error(r.status);
     $("auth").style.display = "none";
     const d = await r.json();
-    me = d.name; $("me").textContent = me;
+    window.blockedList = d.blocked; me = d.name; $("me").textContent = me;
     rooms(d);
     const key = d.groups.map((g) => g.id).join();
     if (key !== groupKey) { groupKey = key; since = 0; msgs = []; $("log").replaceChildren(); }
@@ -152,7 +152,7 @@ $("out").onclick = async () => { hang(); await post("/logout", {}); location.rel
 $("voice").onclick = () => call(false);
 $("video").onclick = () => call(true);
 $("end").onclick = () => { if (peer) signal({ bye: true }); hang(); };
-$("send").onclick = () => { const t = $("text").value.trim(); if (t) post("/send", { text: t, ...dest() }); $("text").value = ""; };
+$("send").onclick = () => { const t = $("text").value.trim(); if (t) post("/send", { text: t, ...dest() }).then((r) => r.ok || alert("ផ្ញើមិនបាន")); $("text").value = ""; };
 $("text").onkeydown = (e) => { if (e.key === "Enter") $("send").click(); };
 $("room").onchange = render;
 $("newg").onclick = async () => {
@@ -169,6 +169,15 @@ $("editg").onclick = async () => {
   if (!/^[+-]./.test(t)) return;
   const r = await post("/group/edit", { id: v.slice(2), user: t.slice(1).trim(), remove: t[0] === "-" });
   if (!r.ok) alert((await r.json()).error || "មានបញ្ហា");
+};
+$("block").onclick = async () => {
+  const v = $("room").value;
+  if (!v.startsWith("u:")) return alert("រើសឈ្មោះ 🔒 សិន");
+  const user = v.slice(2), block = !window.blockedList?.includes(user);
+  if (!confirm((block ? "Block " : "Unblock ") + user + "?")) return;
+  const r = await post("/block", { user, block });
+  if (!r.ok) alert("មានបញ្ហា");
+  else if (block && peer === user) hang();
 };
 $("clip").onclick = () => $("pick").click();
 $("pick").onchange = () => {
