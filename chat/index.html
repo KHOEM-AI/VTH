@@ -20,7 +20,8 @@ video{width:48%;background:#000;max-height:30vh}audio{display:block;max-width:10
 const $ = (id) => document.getElementById(id);
 const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 let me, pc, peer, stream, waiting = [], queue = Promise.resolve(), rec;
-const signal = (data, to = peer) => post("/signal", { to, data });
+let out = Promise.resolve();
+const signal = (data, to = peer) => (out = out.catch(() => {}).then(() => post("/signal", { to, data })));
 
 let msgs = [], groupKey = "";
 const keyOf = (m) => m.group ? "g:" + m.group : m.to ? "u:" + (m.from === me ? m.to : m.from) : "all";
@@ -118,7 +119,7 @@ async function call(video) {
   try {
     await open(video);
     await pc.setLocalDescription(await pc.createOffer());
-    await signal({ offer: pc.localDescription, video });
+    if (!(await signal({ offer: pc.localDescription, video })).ok) throw new Error("ខលមិនបាន (គេអាចកំពុងជាប់ Call)");
   } catch (err) { alert(err.message); hang(); }
 }
 $("out").onclick = async () => { hang(); await post("/logout", {}); location.reload(); };

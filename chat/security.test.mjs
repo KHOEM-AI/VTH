@@ -23,6 +23,7 @@ test("bad input, duplicate names, signal cap", async (t) => {
   const cookie = async (name) => (await reg(name)).headers.get("set-cookie").split(";")[0];
   const a = await cookie("aa"), b = await cookie("bb");
   assert.equal((await reg("AA")).status, 409);
+  await call("/signal", { to: "bb", data: { offer: 1 } }, a);
   for (let i = 0; i < 60; i++) await call("/signal", { to: "bb", data: { ice: i } }, a);
   assert.equal((await (await call("/poll", null, b)).json()).signals.length, 50);
 });

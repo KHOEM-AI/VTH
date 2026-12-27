@@ -21,6 +21,34 @@ const nextId = () => (last = Math.max(Date.now(), last + 1));
 const groups = new Map(Object.entries(JSON.parse(read("groups.json", "").trim() || "{}")));
 const inGroup = (g, u) => !!groups.get(g)?.members.includes(u);
 const canSee = (m, u) => m.to ? m.from === u || m.to === u : m.group ? inGroup(m.group, u) : true;
+const calls = new Map();
+const live = (c, u) => c.answered ? [u, c.peer].every((n) => Date.now() - (seen.get(n) || 0) < 6e4) : Date.now() - c.at < 6e4;
+function end(u) {
+  const c = calls.get(u);
+  if (!c) return;
+  if (calls.get(c.peer)?.peer === u) calls.delete(c.peer);
+  calls.delete(u);
+}
+function allow(from, to, d) {
+  if (!users.has(to) || from === to || !d || typeof d !== "object") return false;
+  if (d.offer) {
+    const t = calls.get(to);
+    if (t && t.peer !== from && live(t, to)) return false;
+    end(from); end(to);
+    calls.set(from, { peer: to, caller: true, at: Date.now() });
+    calls.set(to, { peer: from, at: Date.now() });
+    return true;
+  }
+  const c = calls.get(from);
+  if (!c || c.peer !== to) return false;
+  if (d.answer) {
+    if (c.caller) return false;
+    c.answered = calls.get(to).answered = true;
+    return true;
+  }
+  if (d.bye) { end(from); return true; }
+  return !!d.ice;
+}
 
 function store(url) {
   const m = /^data:([a-z]+\/[a-z0-9]+)(?:;[^,;]+)*;base64,(.+)$/i.exec(String(url || ""));
@@ -91,7 +119,7 @@ http.createServer((req, res) => {
       if (url.pathname === "/login" || url.pathname === "/register") return login(req, res, b, url.pathname === "/register");
       if (url.pathname === "/logout") {
         for (const [t, v] of sessions) if (v.name === name) sessions.delete(t);
-        seen.delete(name); inbox.delete(name);
+        end(name); seen.delete(name); inbox.delete(name);
         return json(res, 200, {}, { "Set-Cookie": "s=; Path=/; Max-Age=0" });
       }
       if (url.pathname === "/signal" && (size > 20000 || limited("sig:" + name, 300, 6e4))) return json(res, 429, {});
@@ -124,6 +152,7 @@ http.createServer((req, res) => {
         if (!m.text && !m.media) return json(res, 400, { error: "សារទទេ" });
         history.push(m); save();
       } else if (url.pathname === "/signal") {
+        if (!allow(name, b.to, b.data)) return json(res, 403, {});
         const q = inbox.get(b.to) || [];
         if (users.has(b.to) && q.length < 200 && q.filter((s) => s.from === name).length < 50) inbox.set(b.to, [...q, { from: name, data: b.data }]);
       }
