@@ -1,0 +1,121 @@
+import http from "node:http";
+import fs from "node:fs";
+import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { fileURLToPath } from "node:url";
+
+const dir = fileURLToPath(new URL(".", import.meta.url));
+const p = (n) => dir + n;
+const read = (n, d) => { try { return fs.readFileSync(p(n), "utf8"); } catch { return d; } };
+const INVITE = read("pass.txt", "").trim();
+const PORT = Number(process.env.PORT || 8600);
+const MAX_MEDIA = 200 * 1024 * 1024, MAX_MSG = 500;
+const TYPES = { "audio/webm": "weba", "audio/ogg": "ogg", "audio/mp4": "m4a", "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp", "video/mp4": "mp4", "video/webm": "webm" };
+const MIME = Object.fromEntries(Object.entries(TYPES).map(([m, e]) => [e, m]));
+fs.mkdirSync(p("media"), { recursive: true });
+
+const users = new Map(Object.entries(JSON.parse(read("users.json", "{}"))));
+const sessions = new Map(), seen = new Map(), inbox = new Map(), hits = new Map();
+let history = read("messages.jsonl", "").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+let last = history.reduce((a, m) => Math.max(a, m.id || 0), 0);
+const nextId = () => (last = Math.max(Date.now(), last + 1));
+
+function store(url) {
+  const m = /^data:([a-z]+\/[a-z0-9]+)(?:;[^,;]+)*;base64,(.+)$/i.exec(String(url || ""));
+  if (!m || !TYPES[m[1]]) return null;
+  const name = randomBytes(12).toString("hex") + "." + TYPES[m[1]];
+  fs.writeFileSync(p("media/" + name), Buffer.from(m[2], "base64"), { mode: 0o600 });
+  return name;
+}
+function save() {
+  const size = (m) => { try { return m.media ? fs.statSync(p("media/" + m.media)).size : 0; } catch { return 0; } };
+  let total = history.reduce((a, m) => a + size(m), 0);
+  while (history.length > MAX_MSG || total > MAX_MEDIA) {
+    const old = history.shift();
+    total -= size(old);
+    if (old.media) fs.rmSync(p("media/" + old.media), { force: true });
+  }
+  fs.writeFileSync(p("messages.tmp"), history.map((m) => JSON.stringify(m) + "\n").join(""), { mode: 0o600 });
+  fs.renameSync(p("messages.tmp"), p("messages.jsonl"));
+}
+// move base64 media from the old version into files
+history.forEach((m) => { const d = m.audio || m.file; if (d) m.media = store(d) || undefined; delete m.audio; delete m.file; if (!m.id) m.id = nextId(); });
+save();
+
+function limited(key, max, ms) {
+  const list = (hits.get(key) || []).filter((t) => Date.now() - t < ms);
+  list.push(Date.now());
+  hits.set(key, list);
+  return list.length > max;
+}
+const hash = (pw, salt) => scryptSync(pw, salt, 32);
+const json = (res, code, body, head = {}) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store", ...head }); res.end(JSON.stringify(body)); };
+
+function login(req, res, b, isNew) {
+  const name = String(b.name || "").trim(), pw = String(b.password || "").slice(0, 200);
+  if (limited("auth", 60, 6e5) || limited("auth:" + name, 10, 6e5)) return json(res, 429, { error: "សាកច្រើនពេក រង់ចាំ 10 នាទី" });
+  let u = users.get(name);
+  if (isNew) {
+    if (b.invite !== INVITE || !INVITE) return json(res, 403, { error: "លេខកូដអញ្ជើញខុស" });
+    if (!/^[\p{L}\p{M}\p{N}_ -]{2,30}$/u.test(name) || pw.length < 8) return json(res, 400, { error: "ឈ្មោះ 2-30 តួ, password យ៉ាងតិច 8 តួ" });
+    if (u) return json(res, 409, { error: "ឈ្មោះនេះមានគេប្រើហើយ" });
+    const salt = randomBytes(16).toString("hex");
+    u = { salt, hash: hash(pw, salt).toString("hex") };
+    users.set(name, u);
+    fs.writeFileSync(p("users.json"), JSON.stringify(Object.fromEntries(users)), { mode: 0o600 });
+  } else if (!u || !timingSafeEqual(hash(pw, u.salt), Buffer.from(u.hash, "hex"))) return json(res, 401, { error: "ឈ្មោះ ឬ password ខុស" });
+  const token = randomBytes(24).toString("hex");
+  sessions.set(token, name);
+  const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
+  json(res, 200, { name }, { "Set-Cookie": `s=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000${secure}` });
+}
+
+http.createServer((req, res) => {
+  const url = new URL(req.url, "http://x");
+  const name = sessions.get(/(?:^|; )s=([a-f0-9]+)/.exec(req.headers.cookie || "")?.[1]);
+  if (req.method === "GET" && url.pathname === "/") {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    return res.end(read("index.html", ""));
+  }
+  if (req.method === "POST" && req.headers["content-type"] === "application/json") {
+    if (!name && !["/login", "/register"].includes(url.pathname)) return json(res, 401, {});
+    const parts = []; let size = 0;
+    req.on("data", (c) => { size += c.length; if (size > (name ? 7.5e6 : 2000)) req.destroy(); else parts.push(c); });
+    return req.on("end", () => {
+      let b;
+      try { b = JSON.parse(Buffer.concat(parts).toString()) || {}; } catch { return json(res, 400, {}); }
+      if (url.pathname === "/login" || url.pathname === "/register") return login(req, res, b, url.pathname === "/register");
+      if (url.pathname === "/send") {
+        if (limited("send:" + name, 30, 6e4)) return json(res, 429, { error: "ផ្ញើញឹកពេក" });
+        const m = { id: nextId(), from: name, text: String(b.text || "").slice(0, 4000), media: store(b.file || b.audio) || undefined };
+        if (!m.text && !m.media) return json(res, 400, { error: "សារទទេ" });
+        history.push(m); save();
+      } else if (url.pathname === "/signal") {
+        const q = inbox.get(b.to) || [];
+        if (users.has(b.to) && q.length < 200) inbox.set(b.to, [...q, { from: name, data: b.data }]);
+      }
+      json(res, 200, {});
+    });
+  }
+  if (!name) return json(res, 401, {});
+  if (url.pathname === "/poll") {
+    const after = Number(url.searchParams.get("after")) || 0;
+    seen.set(name, Date.now());
+    const signals = inbox.get(name) || [];
+    inbox.delete(name);
+    return json(res, 200, { name, signals, messages: history.filter((m) => m.id > after), online: [...seen].filter(([, t]) => Date.now() - t < 10000).map(([n]) => n) });
+  }
+  if (url.pathname === "/ice") {
+    let turn = []; try { turn = JSON.parse(read("turn.json", "[]")); } catch {}
+    return json(res, 200, [{ urls: "stun:stun.l.google.com:19302" }, ...turn]);
+  }
+  const f = /^\/media\/([a-f0-9]{24}\.([a-z0-9]+))$/.exec(url.pathname);
+  if (f && fs.existsSync(p("media/" + f[1]))) {
+    const size = fs.statSync(p("media/" + f[1])).size;
+    const r = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || "");
+    const start = r ? Number(r[1]) : 0, end = r && r[2] ? Math.min(Number(r[2]), size - 1) : size - 1;
+    if (start > end) return json(res, 416, {});
+    res.writeHead(r ? 206 : 200, { "Content-Type": MIME[f[2]], "Content-Length": end - start + 1, "Accept-Ranges": "bytes", "X-Content-Type-Options": "nosniff", ...(r ? { "Content-Range": `bytes ${start}-${end}/${size}` } : {}) });
+    return fs.createReadStream(p("media/" + f[1]), { start, end }).pipe(res);
+  }
+  json(res, 404, {});
+}).listen(PORT, "127.0.0.1", () => console.log("ready"));

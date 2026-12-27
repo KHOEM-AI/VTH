@@ -1,0 +1,9 @@
+pass.txt
+users.json
+messages.jsonl
+messages.tmp
+media/
+turn.json
+*.pem
+*.log
+*.pid

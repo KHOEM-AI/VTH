@@ -4,7 +4,7 @@ import "./App.css";
 
 type Section =
   | "Dashboard" | "Photos" | "Videos" | "Music"
-  | "Documents" | "Code" | "Archive" | "Certificates" | "Storage" | "Search";
+  | "Documents" | "Code" | "Archive" | "Certificates" | "Storage" | "Search" | "Chat";
 
 type VaultFile = { name: string; size: number };
 type KIFile = {
@@ -50,6 +50,7 @@ const NAV: { name: Section; icon: string; detail: string }[] = [
   { name: "Dashboard", icon: "grid", detail: "Overview" },
   { name: "Photos", icon: "image", detail: "Image collection" },
   { name: "Videos", icon: "video", detail: "Video library" },
+  ...(location.hostname === "127.0.0.1" ? [{ name: "Chat" as Section, icon: "video", detail: "Video Call" }] : []),
   { name: "Music", icon: "music", detail: "Audio collection" },
   { name: "Documents", icon: "file", detail: "Personal documents" },
   { name: "Code", icon: "code", detail: "Code library" },
@@ -241,6 +242,12 @@ export default function App() {
       );
     }
   }
+
+  useEffect(() => {
+    if (section !== "Chat") return;
+    setSection("Dashboard");
+    window.location.assign("http://127.0.0.1:8600/");
+  }, [section]);
 
   useEffect(() => {
     if (section === "Storage") void refreshStorage();
