@@ -10,6 +10,7 @@ test("chat server", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "vth-chat-"));
   for (const f of ["server.mjs", "index.html"]) copyFileSync(fileURLToPath(new URL(f, import.meta.url)), join(dir, f));
   writeFileSync(join(dir, "pass.txt"), "invite-code-123");
+  writeFileSync(join(dir, "users.json"), "");
   const port = 20000 + Math.floor(Math.random() * 20000);
   const server = spawn(process.execPath, [join(dir, "server.mjs")], { env: { ...process.env, PORT: String(port) } });
   t.after(() => { server.kill(); rmSync(dir, { recursive: true, force: true }); });

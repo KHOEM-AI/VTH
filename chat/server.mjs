@@ -13,7 +13,7 @@ const TYPES = { "audio/webm": "weba", "audio/ogg": "ogg", "audio/mp4": "m4a", "i
 const MIME = Object.fromEntries(Object.entries(TYPES).map(([m, e]) => [e, m]));
 fs.mkdirSync(p("media"), { recursive: true });
 
-const users = new Map(Object.entries(JSON.parse(read("users.json", "{}"))));
+const users = new Map(Object.entries(JSON.parse(read("users.json", "").trim() || "{}")));
 const sessions = new Map(), seen = new Map(), inbox = new Map(), hits = new Map();
 let history = read("messages.jsonl", "").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
 let last = history.reduce((a, m) => Math.max(a, m.id || 0), 0);
@@ -61,7 +61,8 @@ function login(req, res, b, isNew) {
     const salt = randomBytes(16).toString("hex");
     u = { salt, hash: hash(pw, salt).toString("hex") };
     users.set(name, u);
-    fs.writeFileSync(p("users.json"), JSON.stringify(Object.fromEntries(users)), { mode: 0o600 });
+    fs.writeFileSync(p("users.tmp"), JSON.stringify(Object.fromEntries(users)), { mode: 0o600 });
+    fs.renameSync(p("users.tmp"), p("users.json"));
   } else if (!u || !timingSafeEqual(hash(pw, u.salt), Buffer.from(u.hash, "hex"))) return json(res, 401, { error: "ឈ្មោះ ឬ password ខុស" });
   const token = randomBytes(24).toString("hex");
   sessions.set(token, { name, exp: Date.now() + 7 * 864e5 });
