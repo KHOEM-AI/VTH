@@ -105,6 +105,17 @@ http.createServer((req, res) => {
         fs.renameSync(p("groups.tmp"), p("groups.json"));
         return json(res, 200, {});
       }
+      if (url.pathname === "/group/edit") {
+        const id = String(b.id), g = groups.get(id), user = String(b.user || "");
+        if (!g || !g.members.includes(name)) return json(res, 403, {});
+        if (g.members[0] !== name && !(b.remove && user === name)) return json(res, 403, { error: "មានតែម្ចាស់ក្រុមទេ" });
+        if (b.remove ? !g.members.includes(user) : !users.has(user) || g.members.includes(user) || g.members.length >= 50) return json(res, 400, { error: "ឈ្មោះមិនត្រឹមត្រូវ" });
+        g.members = b.remove ? g.members.filter((u) => u !== user) : [...g.members, user];
+        if (!g.members.length) groups.delete(id);
+        fs.writeFileSync(p("groups.tmp"), JSON.stringify(Object.fromEntries(groups)), { mode: 0o600 });
+        fs.renameSync(p("groups.tmp"), p("groups.json"));
+        return json(res, 200, {});
+      }
       if (url.pathname === "/send") {
         if (limited("send:" + name, 30, 6e4)) return json(res, 429, { error: "ផ្ញើញឹកពេក" });
         const to = b.to ? String(b.to) : undefined, group = b.group ? String(b.group) : undefined;

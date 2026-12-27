@@ -11,7 +11,7 @@ video{width:48%;background:#000;max-height:30vh}audio{display:block;max-width:10
 <form id="auth" style="position:fixed;inset:0;background:#0b1620;padding:24px;display:none;flex-direction:column;gap:10px;justify-content:center;z-index:9">
 <h2>VTH Chat</h2><input id="u" placeholder="ឈ្មោះ" autocomplete="username" style="flex:0"><input id="pw" type="password" placeholder="Password (8 តួ+)" style="flex:0">
 <input id="inv" placeholder="លេខកូដអញ្ជើញ (តែពេលចុះឈ្មោះ)" style="flex:0"><button>ចូល</button><button type="button" id="reg">ចុះឈ្មោះ</button></form>
-<header><b id="me"></b><select id="room"></select><button id="newg">➕ ក្រុម</button><select id="who"></select>
+<header><b id="me"></b><select id="room"></select><button id="newg">➕ ក្រុម</button><button id="editg">👥</button><select id="who"></select>
 <button id="voice">📞 ខល</button><button id="video">🎥 វីដេអូ</button><button id="out">🚪 ចាកចេញ</button><button id="end">⛔ បិទ</button></header>
 <div id="call" hidden><video id="mine" autoplay playsinline muted></video><video id="theirs" autoplay playsinline></video></div>
 <div id="log"></div>
@@ -109,8 +109,12 @@ async function onSignal({ from, data }) {
 }
 
 async function call(video) {
-  if (pc || !$("who").value) return;
-  peer = $("who").value;
+  const room = $("room").value;
+  if (room.startsWith("g:")) return alert("មិនទាន់មាន Call ជាក្រុមទេ");
+  const target = room.startsWith("u:") ? room.slice(2) : $("who").value;
+  if (pc || !target) return;
+  if (![...$("who").options].some((o) => o.value === target)) return alert("គេមិន Online ទេ");
+  peer = target;
   try {
     await open(video);
     await pc.setLocalDescription(await pc.createOffer());
@@ -129,6 +133,14 @@ $("newg").onclick = async () => {
   if (!name) return;
   const members = (prompt("ឈ្មោះសមាជិក (ខណ្ឌដោយ , )") || "").split(",").map((s) => s.trim()).filter(Boolean);
   const r = await post("/group", { name, members });
+  if (!r.ok) alert((await r.json()).error || "មានបញ្ហា");
+};
+$("editg").onclick = async () => {
+  const v = $("room").value;
+  if (!v.startsWith("g:")) return alert("រើសក្រុមសិន");
+  const t = (prompt("+ឈ្មោះ ដើម្បីបន្ថែម, -ឈ្មោះ ដើម្បីដក") || "").trim();
+  if (!/^[+-]./.test(t)) return;
+  const r = await post("/group/edit", { id: v.slice(2), user: t.slice(1).trim(), remove: t[0] === "-" });
   if (!r.ok) alert((await r.json()).error || "មានបញ្ហា");
 };
 $("clip").onclick = () => $("pick").click();

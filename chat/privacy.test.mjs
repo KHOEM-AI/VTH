@@ -31,4 +31,10 @@ test("private and group messages stay private", async (t) => {
   await call("/send", a, { group: g.id, text: "hi" });
   assert.equal((await poll(b)).messages.length, 2);
   assert.equal((await poll(c)).messages.length, 0);
+  const edit = async (k, user, remove) => (await call("/group/edit", k, { id: g.id, user, remove })).status;
+  assert.equal(await edit(b, "cc"), 403);
+  assert.equal(await edit(a, "cc"), 200);
+  assert.equal((await poll(c)).messages.length, 1);
+  assert.equal(await edit(a, "cc", true), 200);
+  assert.equal((await poll(c)).messages.length, 0);
 });
