@@ -18,6 +18,9 @@ const sessions = new Map(), seen = new Map(), inbox = new Map(), hits = new Map(
 let history = read("messages.jsonl", "").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
 let last = history.reduce((a, m) => Math.max(a, m.id || 0), 0);
 const nextId = () => (last = Math.max(Date.now(), last + 1));
+const groups = new Map(Object.entries(JSON.parse(read("groups.json", "").trim() || "{}")));
+const inGroup = (g, u) => !!groups.get(g)?.members.includes(u);
+const canSee = (m, u) => m.to ? m.from === u || m.to === u : m.group ? inGroup(m.group, u) : true;
 
 function store(url) {
   const m = /^data:([a-z]+\/[a-z0-9]+)(?:;[^,;]+)*;base64,(.+)$/i.exec(String(url || ""));
@@ -92,9 +95,21 @@ http.createServer((req, res) => {
         return json(res, 200, {}, { "Set-Cookie": "s=; Path=/; Max-Age=0" });
       }
       if (url.pathname === "/signal" && (size > 20000 || limited("sig:" + name, 300, 6e4))) return json(res, 429, {});
+      if (url.pathname === "/group") {
+        const title = String(b.name || "").trim().slice(0, 30);
+        const members = [...new Set([name, ...(Array.isArray(b.members) ? b.members : [])])];
+        if (!title || members.length < 2 || members.length > 50 || !members.every((u) => users.has(u))) return json(res, 400, { error: "ឈ្មោះក្រុម ឬសមាជិកមិនត្រឹមត្រូវ" });
+        if (groups.size >= 100 || limited("group:" + name, 5, 6e4)) return json(res, 429, { error: "បង្កើតក្រុមច្រើនពេក" });
+        groups.set(randomBytes(6).toString("hex"), { name: title, members });
+        fs.writeFileSync(p("groups.tmp"), JSON.stringify(Object.fromEntries(groups)), { mode: 0o600 });
+        fs.renameSync(p("groups.tmp"), p("groups.json"));
+        return json(res, 200, {});
+      }
       if (url.pathname === "/send") {
         if (limited("send:" + name, 30, 6e4)) return json(res, 429, { error: "ផ្ញើញឹកពេក" });
-        const m = { id: nextId(), from: name, text: String(b.text || "").slice(0, 4000), media: store(b.file || b.audio) || undefined };
+        const to = b.to ? String(b.to) : undefined, group = b.group ? String(b.group) : undefined;
+        if ((to && group) || (to && (to === name || !users.has(to))) || (group && !inGroup(group, name))) return json(res, 403, {});
+        const m = { id: nextId(), from: name, text: String(b.text || "").slice(0, 4000), media: store(b.file || b.audio) || undefined, to, group };
         if (!m.text && !m.media) return json(res, 400, { error: "សារទទេ" });
         history.push(m); save();
       } else if (url.pathname === "/signal") {
@@ -110,14 +125,14 @@ http.createServer((req, res) => {
     seen.set(name, Date.now());
     const signals = inbox.get(name) || [];
     inbox.delete(name);
-    return json(res, 200, { name, signals, messages: history.filter((m) => m.id > after), online: [...seen].filter(([, t]) => Date.now() - t < 10000).map(([n]) => n) });
+    return json(res, 200, { name, signals, users: [...users.keys()], groups: [...groups].filter(([g]) => inGroup(g, name)).map(([g, v]) => ({ id: g, name: v.name })), messages: history.filter((m) => m.id > after && canSee(m, name)), online: [...seen].filter(([, t]) => Date.now() - t < 10000).map(([n]) => n) });
   }
   if (url.pathname === "/ice") {
     let turn = []; try { turn = JSON.parse(read("turn.json", "[]")); } catch {}
     return json(res, 200, [{ urls: "stun:stun.l.google.com:19302" }, ...turn]);
   }
   const f = /^\/media\/([a-f0-9]{24}\.([a-z0-9]+))$/.exec(url.pathname);
-  if (f && fs.existsSync(p("media/" + f[1]))) {
+  if (f && fs.existsSync(p("media/" + f[1])) && history.some((m) => m.media === f[1] && canSee(m, name))) {
     const size = fs.statSync(p("media/" + f[1])).size;
     const r = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || "");
     const start = r ? Number(r[1]) : 0, end = r && r[2] ? Math.min(Number(r[2]), size - 1) : size - 1;

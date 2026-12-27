@@ -11,7 +11,7 @@ video{width:48%;background:#000;max-height:30vh}audio{display:block;max-width:10
 <form id="auth" style="position:fixed;inset:0;background:#0b1620;padding:24px;display:none;flex-direction:column;gap:10px;justify-content:center;z-index:9">
 <h2>VTH Chat</h2><input id="u" placeholder="ឈ្មោះ" autocomplete="username" style="flex:0"><input id="pw" type="password" placeholder="Password (8 តួ+)" style="flex:0">
 <input id="inv" placeholder="លេខកូដអញ្ជើញ (តែពេលចុះឈ្មោះ)" style="flex:0"><button>ចូល</button><button type="button" id="reg">ចុះឈ្មោះ</button></form>
-<header><b id="me"></b><select id="who"></select>
+<header><b id="me"></b><select id="room"></select><button id="newg">➕ ក្រុម</button><select id="who"></select>
 <button id="voice">📞 ខល</button><button id="video">🎥 វីដេអូ</button><button id="out">🚪 ចាកចេញ</button><button id="end">⛔ បិទ</button></header>
 <div id="call" hidden><video id="mine" autoplay playsinline muted></video><video id="theirs" autoplay playsinline></video></div>
 <div id="log"></div>
@@ -22,7 +22,20 @@ const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Typ
 let me, pc, peer, stream, waiting = [], queue = Promise.resolve(), rec;
 const signal = (data, to = peer) => post("/signal", { to, data });
 
-function add(m) {
+let msgs = [], groupKey = "";
+const keyOf = (m) => m.group ? "g:" + m.group : m.to ? "u:" + (m.from === me ? m.to : m.from) : "all";
+const dest = () => { const v = $("room").value; return v.startsWith("g:") ? { group: v.slice(2) } : v.startsWith("u:") ? { to: v.slice(2) } : {}; };
+const render = () => { $("log").replaceChildren(); msgs.filter((m) => keyOf(m) === $("room").value).forEach(show); };
+function add(m) { msgs.push(m); if (keyOf(m) === $("room").value) show(m); }
+function rooms(d) {
+  const list = [["all", "🌐 ទូទៅ"], ...d.groups.map((g) => ["g:" + g.id, "👥 " + g.name]), ...d.users.filter((n) => n !== me).map((n) => ["u:" + n, "🔒 " + n])];
+  const box = $("room"), old = box.value;
+  if (list.join() === [...box.options].map((o) => [o.value, o.text]).join()) return;
+  box.replaceChildren(...list.map(([v, t]) => new Option(t, v)));
+  box.value = list.some(([v]) => v === old) ? old : "all";
+  render();
+}
+function show(m) {
   const p = document.createElement("p");
   p.textContent = m.from + ": " + m.text;
   if (m.media) {
@@ -40,12 +53,15 @@ let since = 0;
 async function poll() {
   try {
     const r = await fetch("/poll?after=" + since);
-    if (r.status === 401) { $("auth").style.display = "flex"; return setTimeout(poll, 2000); }
+    if (r.status === 401) { $("auth").style.display = "flex"; since = 0; msgs = []; groupKey = ""; $("log").replaceChildren(); return setTimeout(poll, 2000); }
     if (!r.ok) throw new Error(r.status);
     $("auth").style.display = "none";
     const d = await r.json();
     me = d.name; $("me").textContent = me;
-    d.messages.forEach((m) => { since = m.id; add(m); });
+    rooms(d);
+    const key = d.groups.map((g) => g.id).join();
+    if (key !== groupKey) { groupKey = key; since = 0; msgs = []; $("log").replaceChildren(); }
+    else d.messages.forEach((m) => { since = m.id; add(m); });
     const names = d.online.filter((n) => n !== me);
     if (names.join() !== [...$("who").options].map((o) => o.value).join()) {
       const old = $("who").value;
@@ -105,28 +121,36 @@ $("out").onclick = async () => { hang(); await post("/logout", {}); location.rel
 $("voice").onclick = () => call(false);
 $("video").onclick = () => call(true);
 $("end").onclick = () => { if (peer) signal({ bye: true }); hang(); };
-$("send").onclick = () => { const t = $("text").value.trim(); if (t) post("/send", { text: t }); $("text").value = ""; };
+$("send").onclick = () => { const t = $("text").value.trim(); if (t) post("/send", { text: t, ...dest() }); $("text").value = ""; };
 $("text").onkeydown = (e) => { if (e.key === "Enter") $("send").click(); };
+$("room").onchange = render;
+$("newg").onclick = async () => {
+  const name = prompt("ឈ្មោះក្រុម");
+  if (!name) return;
+  const members = (prompt("ឈ្មោះសមាជិក (ខណ្ឌដោយ , )") || "").split(",").map((s) => s.trim()).filter(Boolean);
+  const r = await post("/group", { name, members });
+  if (!r.ok) alert((await r.json()).error || "មានបញ្ហា");
+};
 $("clip").onclick = () => $("pick").click();
 $("pick").onchange = () => {
   const f = $("pick").files[0];
   $("pick").value = "";
   if (!f) return;
   if (f.size > 5 * 1024 * 1024) return alert("ឯកសារធំពេក (អតិបរមា 5 MB)");
-  const r = new FileReader();
-  r.onload = () => post("/send", { file: r.result }).catch(() => alert("ផ្ញើមិនបាន"));
+  const r = new FileReader(), to = dest();
+  r.onload = () => post("/send", { file: r.result, ...to }).catch(() => alert("ផ្ញើមិនបាន"));
   r.readAsDataURL(f);
 };
 $("rec").onclick = async () => {
   if (rec) { rec.stop(); return; }
   try {
     const s = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const chunks = [];
+    const chunks = [], to = dest();
     rec = new MediaRecorder(s);
     rec.ondataavailable = (e) => chunks.push(e.data);
     rec.onstop = () => {
       const r = new FileReader();
-      r.onload = () => post("/send", { audio: r.result });
+      r.onload = () => post("/send", { audio: r.result, ...to });
       r.readAsDataURL(new Blob(chunks, { type: chunks[0]?.type || "audio/webm" }));
       s.getTracks().forEach((t) => t.stop());
       rec = null;
