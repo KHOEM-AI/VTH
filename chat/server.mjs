@@ -197,6 +197,17 @@ http.createServer((req, res) => {
         fs.renameSync(p("avatars.tmp"), p("avatars.json"));
         return json(res, 200, {});
       }
+      if (url.pathname === "/react") {
+        const m = history.find((x) => x.id === b.id);
+        if (!m || !canSee(m, name) || (m.to && blocked(m.from, m.to))) return json(res, 404, {});
+        if (!["like", "dislike", "love", "pity", "sad"].includes(b.r)) return json(res, 400, {});
+        if (limited("react:" + name, 60, 6e4)) return json(res, 429, {});
+        const r = new Map(Object.entries(m.r || {}));
+        if (r.get(name) === b.r) r.delete(name); else r.set(name, b.r);
+        m.r = Object.fromEntries(r);
+        save();
+        return json(res, 200, {});
+      }
       if (url.pathname === "/send") {
         if (limited("send:" + name, 30, 6e4)) return json(res, 429, { error: "ផ្ញើញឹកពេក" });
         const to = b.to ? String(b.to) : undefined, group = b.group ? String(b.group) : undefined;
@@ -218,7 +229,7 @@ http.createServer((req, res) => {
     seen.set(name, Date.now());
     const signals = inbox.get(name) || [];
     inbox.delete(name);
-    return json(res, 200, { name, signals, avatars: Object.fromEntries([...avatars].map(([n, a]) => [n, a.v])), blocked: blocks.get(name) || [], users: [...users.keys()], groups: [...groups].filter(([g]) => inGroup(g, name)).map(([g, v]) => ({ id: g, name: v.name })), messages: history.filter((m) => m.id > after && canSee(m, name)), online: [...seen].filter(([, t]) => Date.now() - t < 10000).map(([n]) => n) });
+    return json(res, 200, { name, signals, avatars: Object.fromEntries([...avatars].map(([n, a]) => [n, a.v])), reactions: Object.fromEntries(history.filter((m) => m.r && canSee(m, name)).map((m) => [m.id, m.r])), blocked: blocks.get(name) || [], users: [...users.keys()], groups: [...groups].filter(([g]) => inGroup(g, name)).map(([g, v]) => ({ id: g, name: v.name })), messages: history.filter((m) => m.id > after && canSee(m, name)), online: [...seen].filter(([, t]) => Date.now() - t < 10000).map(([n]) => n) });
   }
   if (url.pathname === "/avatar") {
     const a = avatars.get(url.searchParams.get("u"));
