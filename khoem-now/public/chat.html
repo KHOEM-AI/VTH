@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VTH Chat</title>
+<body style="font-family:sans-serif;text-align:center;padding:40px;background:#0b1620;color:#eee">
+<p id="s">កំពុងភ្ជាប់...</p>
+<script>
+fetch("chat-url.txt?t=" + Date.now(), { cache: "no-store" }).then((r) => r.text()).then((t) => {
+  const url = t.trim();
+  if (!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(url)) throw 0;
+  location.replace(url + "/" + location.hash);
+}).catch(() => { document.getElementById("s").textContent = "Chat មិនទាន់បើក សាកម្តងទៀតបន្តិចក្រោយ"; });
+</script>

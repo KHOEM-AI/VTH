@@ -17,3 +17,4 @@ kill -0 "$(cat server.pid)" 2>/dev/null || { cat server.log; exit 1; }
 [ -n "$URL" ] || { tail -5 tunnel.log; exit 1; }
 printf '\n  Link:     %s\n  Invite:   %s\n\n' "$URL" "$(cat pass.txt)"
 echo "  ចុះឈ្មោះ: $URL/#$(cat pass.txt)"
+bash ~/VTH/chat/publish.sh "$URL" || echo "! push Link មិនបាន"
