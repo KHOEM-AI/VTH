@@ -253,7 +253,7 @@ export default function App() {
     const saved = localStorage.getItem("vth-chat-url") ?? "";
     const url = window.prompt("បិទភ្ជាប់ Link Chat", saved)?.trim();
     if (!url) return;
-    if (!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com\/?$/.test(url)) {
+    if (!/^https:\/\/([a-z0-9-]+\.trycloudflare\.com\/?|khoem-ai\.github\.io\/VTH\/chat\.html)(#[A-Za-z0-9]{0,64})?$/.test(url)) {
       window.alert("Link មិនត្រឹមត្រូវ");
       return;
     }
