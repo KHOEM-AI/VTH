@@ -1,0 +1,7 @@
+plugins { id "com.android.application" version "8.5.2" }
+android {
+  namespace "ai.khoem.vth"
+  compileSdk 34
+  defaultConfig { applicationId "ai.khoem.vth"; minSdk 26; targetSdk 34; versionCode 1; versionName "1.0" }
+}
+// No third-party libraries: the app is only a window (WebView) around the VTH page.
