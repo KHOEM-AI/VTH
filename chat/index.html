@@ -33,7 +33,11 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 .av img{width:100%;height:100%;object-fit:cover}#log p .av{vertical-align:middle;margin-right:8px}
 #profile{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px}#profile #me{flex:none;max-width:100%}
 header #myav{width:56px;height:56px}
-.reacts{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}.reacts button{padding:4px 8px;border-radius:16px;background:#22364a;color:#fff}.reacts button.on{background:#f59e0b}#myav .av{width:100%;height:100%}
+.reacts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.reacts button{display:flex;align-items:center;gap:4px;padding:3px 9px 3px 3px;border-radius:20px;background:#22364a;color:#fff;font-size:14px}
+.reacts button.on{background:#f59e0b}.reacts b{font-weight:600}.reacts svg{width:28px;height:28px;flex:none}
+#rpick{position:fixed;z-index:50;display:grid;grid-template-columns:repeat(5,auto);gap:6px;padding:8px;border-radius:22px;background:#12212f;box-shadow:0 6px 24px #000a}
+#rpick button{padding:2px;border-radius:50%;background:none;user-select:none;-webkit-touch-callout:none}#rpick svg{width:46px;height:46px;transition:transform .12s}#rpick button:active svg{transform:scale(1.3)}#myav .av{width:100%;height:100%}
 </style>
 <script>
 function icon(n) {
@@ -148,27 +152,116 @@ function showAvatars(list) {
   myFace.dataset.user = me;
   document.querySelectorAll(".av").forEach(paint);
 }
-const FACES = { like: "👍", dislike: "👎", love: "❤️", pity: "🥺", sad: "😢" };
-let reacts = {};
+const RK = ["like", "dislike", "love", "pity", "sad", "kid", "girl", "boy", "wow", "angry"];
+const RNAME = { like: "ចូលចិត្ត", dislike: "មិនចូលចិត្ត", love: "ស្រឡាញ់", pity: "អាណិត", sad: "យំ", kid: "ក្មេងរីករាយ", girl: "ស្រីសើច", boy: "ប្រុសសើច", wow: "ភ្ញាក់ផ្អើល", angry: "ខឹង" };
+const rxSvg = (bg, inner) => '<svg viewBox="0 0 36 36" style="stroke:none;fill:none" aria-hidden="true"><circle cx="18" cy="18" r="18" fill="' + bg + '"/>' + inner + "</svg>";
+const RX_THUMB = "M2 21h4V9H2v12zm20-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L13.17 1 6.59 7.59C6.22 7.95 6 8.45 6 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z";
+const RX_HEART = "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z";
+const RX_BACK = { girl: "M6.5 20C5.5 9 11 4.5 18 4.5S30.5 9 29.5 20c0 5-1 9-2.5 11H9C7.5 29 6.5 25 6.5 20z", woman: "M6 22C5 10 11 4.5 18 4.5S31 10 30 22c0 3-1 5-2 6H8c-1-1-2-3-2-6z" };
+const RX_TOP = {
+  girl: "M7.5 16.5C8 10 12 7.5 18 7.5s10 2.5 10.5 9C24 15.5 21 13.5 18.5 11 15.5 13.5 12 15.5 7.5 16.5z",
+  woman: "M7 17C8 10.5 12 7.5 18 7.5s10 3 11 9.5c-5-1-9-3.5-11-6.5-2 3-6 5.5-11 6.5z",
+  boy: "M7 16.5C6.5 9 11 6.5 18 6.5S29.5 9 29 16.5c-3-1-5-3-6.5-5.5-4 3-9 4.5-15.5 5.5z",
+  man: "M6.8 17C6 8.5 11 5.8 18 5.8s12 2.7 11.2 11.2c-1.5-.5-2.2-2-2.4-4-4-.5-7.5-2-10-4.5-3 3-6.5 4.2-10 4.5-.2 2-.9 3.5-2.4 4z",
+  kid: "M8 16C8.5 10 12.5 7.5 18 7.5s9.5 2.5 10 8.5c-4-.5-7-2.5-9-5-3 3-6 4.5-11 5z",
+};
+const RX_EYES = {
+  laugh: '<path d="M11.2 20.2q2.3-3 4.6 0M20.2 20.2q2.3-3 4.6 0" fill="none" stroke="#2b1d16" stroke-width="1.7"/><path d="M13 24.3q5 7 10 0z" fill="#7a1f2b"/><path d="M15.3 28q2.7-2.3 5.4 0q-2.7 1.5-5.4 0z" fill="#ff7a8a"/>',
+  kid: '<circle cx="13.5" cy="20.6" r="1.8" fill="#2b1d16"/><circle cx="22.5" cy="20.6" r="1.8" fill="#2b1d16"/><circle cx="14.1" cy="20" r=".6" fill="#fff"/><circle cx="23.1" cy="20" r=".6" fill="#fff"/><path d="M14.2 24.8q3.8 4.6 7.6 0z" fill="#7a1f2b"/>',
+  pity: '<path d="M10.5 16.5L15.8 14.6M25.5 16.5L20.2 14.6" fill="none" stroke="#2b1d16" stroke-width="1.5"/><circle cx="13.5" cy="20.8" r="3.1" fill="#2b1d16"/><circle cx="22.5" cy="20.8" r="3.1" fill="#2b1d16"/><circle cx="14.7" cy="19.6" r="1.150" fill="#fff"/><circle cx="23.7" cy="19.6" r="1.150" fill="#fff"/><circle cx="12.6" cy="22.2" r=".55" fill="#fff"/><circle cx="21.6" cy="22.2" r=".55" fill="#fff"/><path d="M15.3 27.4q1.3-1.5 2.7 0q1.4-1.5 2.7 0" fill="none" stroke="#7a1f2b" stroke-width="1.4"/>',
+  sad: '<path d="M10.5 16.8L15.8 15M25.5 16.8L20.2 15" fill="none" stroke="#2b1d16" stroke-width="1.5"/><path d="M11.3 20.6q2.3 2.6 4.6 0M20.1 20.6q2.3 2.6 4.6 0" fill="none" stroke="#2b1d16" stroke-width="1.7"/><path d="M12.6 23.5c-2 3-2 5.5 0 5.5s2-2.5 0-5.5zM23.4 23.5c-2 3-2 5.5 0 5.5s2-2.5 0-5.5z" fill="#4fc3f7"/><path d="M14.5 28.6q3.5-3.6 7 0" fill="none" stroke="#7a1f2b" stroke-width="1.6"/>',
+  wow: '<path d="M10.5 14.5q2.7-2.2 5.4 0M20.1 14.5q2.7-2.2 5.4 0" fill="none" stroke="#2b1d16" stroke-width="1.5"/><circle cx="13.5" cy="20.2" r="3.2" fill="#fff" stroke="#2b1d16" stroke-width="1"/><circle cx="22.5" cy="20.2" r="3.2" fill="#fff" stroke="#2b1d16" stroke-width="1"/><circle cx="13.5" cy="20.4" r="1.6" fill="#2b1d16"/><circle cx="22.5" cy="20.4" r="1.6" fill="#2b1d16"/><ellipse cx="18" cy="27.6" rx="2.4" ry="3.2" fill="#7a1f2b"/>',
+  angry: '<path d="M10.2 15L16 17.6M25.8 15L20 17.6" fill="none" stroke="#2b1d16" stroke-width="2.1"/><circle cx="14" cy="20.6" r="1.5" fill="#2b1d16"/><circle cx="22" cy="20.6" r="1.5" fill="#2b1d16"/><path d="M13.8 28.2q4.2-4 8.4 0" fill="none" stroke="#7a1f2b" stroke-width="1.8"/>',
+};
+function rxFace(bg, skin, hair, kind, eyes, cheeks) {
+  const kid = kind === "kid", r = kid ? 12.4 : 11.5, cy = kid ? 20 : 19.6;
+  const back = RX_BACK[kind] ? '<path d="' + RX_BACK[kind] + '" fill="' + hair + '"/>' : "";
+  const tails = kid ? '<circle cx="7.5" cy="12" r="3.4" fill="' + hair + '"/><circle cx="28.5" cy="12" r="3.4" fill="' + hair + '"/>' : "";
+  const ears = RX_BACK[kind] ? "" : '<circle cx="6.8" cy="21" r="2.1" fill="' + skin + '"/><circle cx="29.2" cy="21" r="2.1" fill="' + skin + '"/>';
+  const blush = cheeks ? '<ellipse cx="11.2" cy="25" rx="2.4" ry="1.5" fill="#ff6f7d" opacity=".5"/><ellipse cx="24.8" cy="25" rx="2.4" ry="1.5" fill="#ff6f7d" opacity=".5"/>' : "";
+  return rxSvg(bg, back + tails + ears + '<circle cx="18" cy="' + cy + '" r="' + r + '" fill="' + skin + '"/><path d="' + RX_TOP[kind] + '" fill="' + hair + '"/>' + blush + RX_EYES[eyes]);
+}
+const RX = {
+  like: rxSvg("#2f80ed", '<g transform="translate(9.6 9.6) scale(.7)"><path d="' + RX_THUMB + '" fill="#fff"/></g>'),
+  dislike: rxSvg("#e53e3e", '<g transform="translate(9.6 9.6) scale(.7) rotate(180 12 12)"><path d="' + RX_THUMB + '" fill="#fff"/></g>'),
+  love: rxSvg("#ffd6e0", '<g transform="translate(7.8 8) scale(.85)"><path d="' + RX_HEART + '" fill="#f43f5e"/></g>'),
+  pity: rxFace("#b794f4", "#ffdcb5", "#2b1d16", "girl", "pity", true),
+  sad: rxFace("#7dd3fc", "#f1c58f", "#3b2418", "boy", "sad", true),
+  kid: rxFace("#ffd166", "#f1c58f", "#6b3e1d", "kid", "kid", true),
+  girl: rxFace("#ff8fab", "#d9a066", "#2b1d16", "girl", "laugh", true),
+  boy: rxFace("#6ee7b7", "#ffdcb5", "#8a4b1f", "boy", "laugh", true),
+  wow: rxFace("#2dd4bf", "#b9743c", "#2b1d16", "woman", "wow", false),
+  angry: rxFace("#fb923c", "#f08a6a", "#2b1d16", "man", "angry", false),
+};
+let reacts = {}, rxHeld = false, rxPick = null;
+function rxCounts(id) {
+  const c = {};
+  for (const k of Object.values(reacts[id] || {})) c[k] = (c[k] || 0) + 1;
+  return c;
+}
 function paintReacts(box) {
-  const all = Object.entries(reacts[box.dataset.id] || {});
-  for (const b of box.children) {
-    const n = all.filter(([, k]) => k === b.dataset.key).length;
-    const text = FACES[b.dataset.key] + (n ? " " + n : "");
-    if (b.textContent !== text) b.textContent = text;
-    b.classList.toggle("on", all.some(([u, k]) => u === me && k === b.dataset.key));
+  const id = box.dataset.id, c = rxCounts(id), mine = (reacts[id] || {})[me] || "", sig = JSON.stringify([c, mine]);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  box.replaceChildren();
+  for (const k of ["like", "dislike", ...RK.filter((x) => x !== "like" && x !== "dislike" && c[x])]) {
+    const b = document.createElement("button");
+    b.dataset.key = k;
+    b.title = RNAME[k];
+    b.className = k === mine ? "on" : "";
+    b.innerHTML = RX[k] + (c[k] ? "<b>" + c[k] + "</b>" : "");
+    box.append(b);
   }
+}
+async function rxSend(id, key) {
+  if (!(await post("/react", { id, r: key })).ok) alert("មានបញហា");
+}
+function rxClose() {
+  if (rxPick) rxPick.remove();
+  rxPick = null;
+  document.removeEventListener("pointerdown", rxAway, true);
+}
+function rxAway(e) {
+  if (!e.target.closest("#rpick")) rxClose();
+}
+function rxOpen(box) {
+  rxClose();
+  const p = document.createElement("div");
+  p.id = "rpick";
+  for (const k of RK) {
+    const b = document.createElement("button");
+    b.title = RNAME[k];
+    b.innerHTML = RX[k];
+    b.onclick = () => { rxClose(); rxSend(box.dataset.id, k); };
+    p.append(b);
+  }
+  document.body.append(p);
+  rxPick = p;
+  const r = box.getBoundingClientRect(), w = p.offsetWidth, h = p.offsetHeight;
+  p.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left)) + "px";
+  p.style.top = (r.top - h - 8 >= 6 ? r.top - h - 8 : Math.min(innerHeight - h - 6, r.bottom + 8)) + "px";
+  document.addEventListener("pointerdown", rxAway, true);
 }
 function reactBar(id) {
   const box = document.createElement("div");
   box.className = "reacts";
   box.dataset.id = id;
-  for (const key of Object.keys(FACES)) {
-    const b = document.createElement("button");
-    b.dataset.key = key;
-    b.onclick = async () => { if (!(await post("/react", { id, r: key })).ok) alert("មានបញ្ហា"); };
-    box.append(b);
-  }
+  let timer = 0;
+  const stop = () => clearTimeout(timer);
+  box.addEventListener("pointerdown", (e) => {
+    if (!e.target.closest("button")) return;
+    rxHeld = false;
+    stop();
+    timer = setTimeout(() => { rxHeld = true; rxOpen(box); }, 380);
+  });
+  for (const ev of ["pointerup", "pointercancel", "pointerleave"]) box.addEventListener(ev, stop);
+  box.addEventListener("contextmenu", (e) => e.preventDefault());
+  box.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (rxHeld) { rxHeld = false; return; }
+    rxSend(id, b.dataset.key);
+  });
   paintReacts(box);
   return box;
 }

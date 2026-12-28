@@ -200,7 +200,7 @@ http.createServer((req, res) => {
       if (url.pathname === "/react") {
         const m = history.find((x) => x.id === b.id);
         if (!m || !canSee(m, name) || (m.to && blocked(m.from, m.to))) return json(res, 404, {});
-        if (!["like", "dislike", "love", "pity", "sad"].includes(b.r)) return json(res, 400, {});
+        if (!["like", "dislike", "love", "pity", "sad", "kid", "girl", "boy", "wow", "angry"].includes(b.r)) return json(res, 400, {});
         if (limited("react:" + name, 60, 6e4)) return json(res, 429, {});
         const r = new Map(Object.entries(m.r || {}));
         if (r.get(name) === b.r) r.delete(name); else r.set(name, b.r);
