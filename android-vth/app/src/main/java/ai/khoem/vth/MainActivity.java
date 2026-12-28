@@ -7,6 +7,8 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.AssetFileDescriptor;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.graphics.Bitmap;
@@ -57,7 +59,8 @@ public class MainActivity extends Activity {
   private volatile String origin = "";
   private ValueCallback<Uri[]> chooser;
   private PermissionRequest pendingWeb;
-  private static final int REQ_FILE = 1, REQ_PERM = 2;
+  private static final int REQ_FILE = 1, REQ_PERM = 2, REQ_START = 3;
+  private Uri imgUri, vidUri;
 
   @Override
   protected void onCreate(Bundle b) {
@@ -67,6 +70,7 @@ public class MainActivity extends Activity {
     box.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     setContentView(box);
     setup();
+    askOnce();
     if (b != null) { web.restoreState(b); return; }
     final Uri d = getIntent() == null ? null : getIntent().getData();
     new Thread(new Runnable() {
@@ -132,8 +136,32 @@ public class MainActivity extends Activity {
       @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
         if (chooser != null) chooser.onReceiveValue(null);
         chooser = cb;
+        drop(imgUri);
+        drop(vidUri);
+        imgUri = vidUri = null;
         try {
-          startActivityForResult(p.createIntent(), REQ_FILE);
+          Intent pick = p.createIntent();
+          java.util.ArrayList<Intent> extra = new java.util.ArrayList<Intent>();
+          String[] acc = p.getAcceptTypes();
+          boolean cam = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+          if (Build.VERSION.SDK_INT >= 29) {
+            if (cam && accepts(acc, "image")) {
+              imgUri = newMedia(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "VTH_" + System.currentTimeMillis() + ".jpg", "image/jpeg", Environment.DIRECTORY_PICTURES);
+              Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+              i.putExtra(MediaStore.EXTRA_OUTPUT, imgUri);
+              extra.add(i);
+            }
+            if (cam && accepts(acc, "video")) {
+              vidUri = newMedia(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "VTH_" + System.currentTimeMillis() + ".mp4", "video/mp4", Environment.DIRECTORY_MOVIES);
+              Intent i = new Intent(MediaStore.ACTION_VIDEO_CAPTURE);
+              i.putExtra(MediaStore.EXTRA_OUTPUT, vidUri);
+              extra.add(i);
+            }
+          }
+          if (accepts(acc, "audio")) extra.add(new Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION));
+          Intent ch = Intent.createChooser(pick, null);
+          if (!extra.isEmpty()) ch.putExtra(Intent.EXTRA_INITIAL_INTENTS, extra.toArray(new Intent[0]));
+          startActivityForResult(ch, REQ_FILE);
         } catch (Exception e) {
           chooser = null;
           return false;
@@ -174,9 +202,60 @@ public class MainActivity extends Activity {
   @Override
   protected void onActivityResult(int code, int result, Intent data) {
     if (code == REQ_FILE && chooser != null) {
-      chooser.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+      Uri[] out = null;
+      if (result == RESULT_OK) {
+        if (data != null && (data.getData() != null || data.getClipData() != null)) out = WebChromeClient.FileChooserParams.parseResult(result, data);
+        else if (imgUri != null && size(imgUri) > 0) out = new Uri[] { imgUri };
+        else if (vidUri != null && size(vidUri) > 0) out = new Uri[] { vidUri };
+      }
+      if (out == null || !out[0].equals(imgUri)) drop(imgUri);
+      if (out == null || !out[0].equals(vidUri)) drop(vidUri);
+      imgUri = vidUri = null;
+      chooser.onReceiveValue(out);
       chooser = null;
     } else super.onActivityResult(code, result, data);
+  }
+
+  /** Camera and microphone are asked once, the first time the app opens; calls and recording then never ask again. */
+  private void askOnce() {
+    SharedPreferences sp = getSharedPreferences("vth", MODE_PRIVATE);
+    if (sp.getBoolean("asked", false)) return;
+    sp.edit().putBoolean("asked", true).apply();
+    requestPermissions(new String[] { Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO }, REQ_START);
+  }
+
+  private static boolean accepts(String[] acc, String kind) {
+    boolean any = true;
+    if (acc != null) for (String a : acc) {
+      if (a == null || a.isEmpty()) continue;
+      any = false;
+      if (a.startsWith(kind) || a.equals("*/*")) return true;
+    }
+    return any;
+  }
+
+  private Uri newMedia(Uri table, String name, String mime, String dir) {
+    ContentValues v = new ContentValues();
+    v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+    v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+    v.put(MediaStore.MediaColumns.RELATIVE_PATH, dir + "/VTH");
+    return getContentResolver().insert(table, v);
+  }
+
+  private long size(Uri u) {
+    try {
+      AssetFileDescriptor f = getContentResolver().openAssetFileDescriptor(u, "r");
+      long n = f.getLength();
+      f.close();
+      return n;
+    } catch (Exception e) {
+      return 0;
+    }
+  }
+
+  private void drop(Uri u) {
+    if (u == null) return;
+    try { getContentResolver().delete(u, null, null); } catch (Exception ignore) {}
   }
 
   @Override
