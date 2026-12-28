@@ -29,10 +29,15 @@ footer{background:#12212f;flex-wrap:nowrap}#text{border-radius:23px;padding:0 16
 svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #log p{width:fit-content;max-width:85%}#log p.mine{margin-left:auto;background:#1d4ed8}
 #call{justify-content:center}#call video{border-radius:12px;aspect-ratio:3/4;object-fit:cover}
+.av{width:36px;height:36px;flex:none;border-radius:50%;overflow:hidden;background:#334155;color:#fff;display:inline-flex;align-items:center;justify-content:center}
+.av img{width:100%;height:100%;object-fit:cover}#log p .av{vertical-align:middle;margin-right:8px}
+#profile{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px}#profile #me{flex:none;max-width:100%}
+header #myav{width:56px;height:56px}#myav .av{width:100%;height:100%}
 </style>
 <script>
 function icon(n) {
   const d = {
+    user: "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21a8 8 0 0116 0",
     add: "M9 11a4 4 0 100-8 4 4 0 000 8zM2 21a7 7 0 0114 0M19 8v6M16 11h6",
     users: "M9 11a4 4 0 100-8 4 4 0 000 8zM2 21a7 7 0 0114 0M16 4a4 4 0 010 7M18 14a7 7 0 014 7",
     ban: "M12 21a9 9 0 100-18 9 9 0 000 18zM6 6l12 12",
@@ -95,15 +100,58 @@ function draw() {
     const b = document.createElement("button");
     b.textContent = text.replace(/^(🌐|👥|🔒) /u, "");
     b.insertAdjacentHTML("afterbegin", icon(value === "all" ? "globe" : value.startsWith("g:") ? "users" : "lock"));
+    if (value.startsWith("u:")) b.firstChild.replaceWith(avatar(value.slice(2)));
     if (on) b.className = "on";
     b.onclick = () => { $("room").value = value; render(); draw(); };
     return b;
   }));
 }
+let avs = {};
+function paint(s) {
+  const n = s.dataset.user, v = avs[n] || 0;
+  if (s.dataset.v == v) return;
+  s.dataset.v = v;
+  if (!v) { s.innerHTML = icon("user"); return; }
+  const img = new Image();
+  img.alt = "";
+  img.src = "/avatar?u=" + encodeURIComponent(n) + "&v=" + v;
+  s.replaceChildren(img);
+}
+function avatar(user) {
+  const s = document.createElement("span");
+  s.className = "av";
+  s.dataset.user = user;
+  paint(s);
+  return s;
+}
+const profile = document.createElement("div"), face = document.createElement("button"), myFace = avatar(""), chooser = document.createElement("input");
+profile.id = "profile"; face.id = "myav"; face.title = "ប្ដូររូប"; chooser.type = "file"; chooser.accept = "image/*";
+face.append(myFace);
+$("me").before(profile);
+profile.append(face, $("me"));
+face.onclick = () => chooser.click();
+chooser.onchange = async () => {
+  const f = chooser.files[0];
+  chooser.value = "";
+  if (!f) return;
+  try {
+    const bmp = await createImageBitmap(f), side = Math.min(bmp.width, bmp.height), c = document.createElement("canvas");
+    c.width = c.height = 256;
+    c.getContext("2d").drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 256, 256);
+    const r = await post("/avatar", { image: c.toDataURL("image/jpeg", 0.8) });
+    if (!r.ok) throw 0;
+  } catch { alert("ដាក់រូបមិនបាន"); }
+};
+function showAvatars(list) {
+  avs = list;
+  myFace.dataset.user = me;
+  document.querySelectorAll(".av").forEach(paint);
+}
 function show(m) {
   const p = document.createElement("p");
   p.textContent = m.from + ": " + m.text;
   if (m.from === me) p.className = "mine";
+  p.prepend(avatar(m.from));
   if (m.media) {
     const ext = m.media.split(".").pop();
     const v = document.createElement(["jpg","png","gif","webp"].includes(ext) ? "img" : ["mp4","webm"].includes(ext) ? "video" : "audio");
@@ -125,6 +173,7 @@ async function poll() {
     const d = await r.json();
     window.blockedList = d.blocked; me = d.name; $("me").textContent = me;
     rooms(d);
+    showAvatars(d.avatars);
     const key = d.groups.map((g) => g.id).join();
     if (key !== groupKey) { groupKey = key; since = 0; msgs = []; $("log").replaceChildren(); }
     else d.messages.forEach((m) => { since = m.id; add(m); });

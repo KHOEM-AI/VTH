@@ -27,6 +27,7 @@ let last = history.reduce((a, m) => Math.max(a, m.id || 0), 0);
 const nextId = () => (last = Math.max(Date.now(), last + 1));
 const groups = new Map(Object.entries(JSON.parse(read("groups.json", "").trim() || "{}")));
 const inGroup = (g, u) => !!groups.get(g)?.members.includes(u);
+const avatars = new Map(Object.entries(JSON.parse(read("avatars.json", "").trim() || "{}")));
 const blocks = new Map(Object.entries(JSON.parse(read("blocks.json", "").trim() || "{}")));
 const blocked = (a, b) => !!(blocks.get(a)?.includes(b) || blocks.get(b)?.includes(a));
 const canSee = (m, u) => m.to ? m.from === u || m.to === u : m.group ? inGroup(m.group, u) : true;
@@ -187,6 +188,15 @@ http.createServer((req, res) => {
         fs.renameSync(p("blocks.tmp"), p("blocks.json"));
         return json(res, 200, {});
       }
+      if (url.pathname === "/avatar") {
+        const m = /^data:image\/jpeg;base64,([A-Za-z0-9+\/=]+)$/.exec(String(b.image || ""));
+        if (!m || m[1].length > 200000) return json(res, 400, {});
+        if (limited("avatar:" + name, 5, 6e4)) return json(res, 429, {});
+        avatars.set(name, { v: Date.now(), d: m[1] });
+        fs.writeFileSync(p("avatars.tmp"), JSON.stringify(Object.fromEntries(avatars)), { mode: 0o600 });
+        fs.renameSync(p("avatars.tmp"), p("avatars.json"));
+        return json(res, 200, {});
+      }
       if (url.pathname === "/send") {
         if (limited("send:" + name, 30, 6e4)) return json(res, 429, { error: "ផ្ញើញឹកពេក" });
         const to = b.to ? String(b.to) : undefined, group = b.group ? String(b.group) : undefined;
@@ -208,7 +218,13 @@ http.createServer((req, res) => {
     seen.set(name, Date.now());
     const signals = inbox.get(name) || [];
     inbox.delete(name);
-    return json(res, 200, { name, signals, blocked: blocks.get(name) || [], users: [...users.keys()], groups: [...groups].filter(([g]) => inGroup(g, name)).map(([g, v]) => ({ id: g, name: v.name })), messages: history.filter((m) => m.id > after && canSee(m, name)), online: [...seen].filter(([, t]) => Date.now() - t < 10000).map(([n]) => n) });
+    return json(res, 200, { name, signals, avatars: Object.fromEntries([...avatars].map(([n, a]) => [n, a.v])), blocked: blocks.get(name) || [], users: [...users.keys()], groups: [...groups].filter(([g]) => inGroup(g, name)).map(([g, v]) => ({ id: g, name: v.name })), messages: history.filter((m) => m.id > after && canSee(m, name)), online: [...seen].filter(([, t]) => Date.now() - t < 10000).map(([n]) => n) });
+  }
+  if (url.pathname === "/avatar") {
+    const a = avatars.get(url.searchParams.get("u"));
+    if (!a) return json(res, 404, {});
+    res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=31536000", "X-Content-Type-Options": "nosniff" });
+    return res.end(Buffer.from(a.d, "base64"));
   }
   if (url.pathname === "/ice") {
     let turn = []; try { turn = JSON.parse(read("turn.json", "[]")); } catch {}
