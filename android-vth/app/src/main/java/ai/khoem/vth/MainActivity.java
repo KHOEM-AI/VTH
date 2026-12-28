@@ -3,14 +3,21 @@ package ai.khoem.vth;
 import android.Manifest;
 import android.app.Activity;
 import android.app.DownloadManager;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.graphics.Bitmap;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.MediaStore;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -20,9 +27,16 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.URL;
+import java.net.URLConnection;
+import java.util.regex.Pattern;
 
 /**
  * VTH as an app: a full-screen window around the VTH page.
@@ -36,7 +50,11 @@ public class MainActivity extends Activity {
   private static final String PUBLIC_ORIGIN = "khoem-ai.github.io";
   private static final String PUBLIC_PATH = "/VTH/";
 
+  private static final Pattern MEDIA = Pattern.compile("^/media/[a-f0-9]{24}\\.[a-z0-9]{2,5}$");
+  private static final Pattern UNSAFE = Pattern.compile("[^A-Za-z0-9._-]");
+
   private WebView web;
+  private volatile String origin = "";
   private ValueCallback<Uri[]> chooser;
   private PermissionRequest pendingWeb;
   private static final int REQ_FILE = 1, REQ_PERM = 2;
@@ -94,7 +112,12 @@ public class MainActivity extends Activity {
     s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
     CookieManager.getInstance().setAcceptCookie(true);
     CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+    web.addJavascriptInterface(new Bridge(), "VTHApp");
     web.setWebViewClient(new WebViewClient() {
+      @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
+        Uri u = Uri.parse(url);
+        if (u.getScheme() != null && u.getAuthority() != null) origin = u.getScheme() + "://" + u.getAuthority();
+      }
       @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
         Uri u = r.getUrl();
         if (allowedInside(u)) return false;
@@ -178,4 +201,116 @@ public class MainActivity extends Activity {
 
   @Override
   protected void onPause() { super.onPause(); CookieManager.getInstance().flush(); }
+
+  private void toast(final String t) {
+    runOnUiThread(new Runnable() {
+      @Override public void run() { Toast.makeText(MainActivity.this, t, Toast.LENGTH_LONG).show(); }
+    });
+  }
+
+  private void chooser(final Intent send) {
+    runOnUiThread(new Runnable() {
+      @Override public void run() { startActivity(Intent.createChooser(send, null)); }
+    });
+  }
+
+  private void shareTextNow(String text) {
+    Intent i = new Intent(Intent.ACTION_SEND);
+    i.setType("text/plain");
+    i.putExtra(Intent.EXTRA_TEXT, text);
+    chooser(i);
+  }
+
+  /** Save/Share buttons of the chat page. Files are only ever fetched from the address of the page that is open. */
+  private class Bridge {
+    @JavascriptInterface public void save(String path, String name) { file(path, name, false, ""); }
+    @JavascriptInterface public void share(String path, String name, String text) { file(path, name, true, text); }
+    @JavascriptInterface public void shareText(String text) { shareTextNow(text == null ? "" : text); }
+
+    @JavascriptInterface public void saveText(String name, String text) {
+      String t = text == null ? "" : text;
+      if (Build.VERSION.SDK_INT < 29) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(ClipData.newPlainText("VTH", t));
+        toast("បានចម្លង · Copied");
+        return;
+      }
+      try {
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, UNSAFE.matcher(name == null ? "message.txt" : name).replaceAll("_"));
+        v.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VTH");
+        Uri out = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+        OutputStream os = getContentResolver().openOutputStream(out);
+        os.write(t.getBytes("UTF-8"));
+        os.close();
+        toast("បានរក្សាទុក · Saved (Downloads/VTH)");
+      } catch (Exception e) {
+        toast("មានបញ្ហា · Error");
+      }
+    }
+
+    private void file(final String path, String name, final boolean share, final String text) {
+      final String base = origin;
+      if (base.isEmpty() || path == null || !MEDIA.matcher(path).matches()) return;
+      final String fname = UNSAFE.matcher(name == null ? "file" : name).replaceAll("_");
+      new Thread(new Runnable() {
+        @Override public void run() {
+          HttpURLConnection c = null;
+          try {
+            String url = base + path;
+            c = (HttpURLConnection) new URL(url).openConnection();
+            String ck = CookieManager.getInstance().getCookie(url);
+            if (ck != null) c.setRequestProperty("Cookie", ck);
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(60000);
+            if (c.getResponseCode() != 200) throw new Exception("http " + c.getResponseCode());
+            String mime = c.getContentType();
+            if (mime != null && mime.indexOf(';') > 0) mime = mime.substring(0, mime.indexOf(';'));
+            if (mime == null || mime.equals("application/octet-stream")) mime = URLConnection.guessContentTypeFromName(fname);
+            if (mime == null) mime = "application/octet-stream";
+            if (Build.VERSION.SDK_INT < 29) {
+              DownloadManager.Request q = new DownloadManager.Request(Uri.parse(url));
+              q.setMimeType(mime);
+              if (ck != null) q.addRequestHeader("Cookie", ck);
+              q.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+              q.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fname);
+              ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(q);
+              if (share && text != null && !text.isEmpty()) shareTextNow(text);
+              else toast("កំពុងរក្សាទុក · Saving");
+              return;
+            }
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, fname);
+            v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VTH");
+            v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            Uri out = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            InputStream in = c.getInputStream();
+            OutputStream os = getContentResolver().openOutputStream(out);
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+            os.close();
+            in.close();
+            v.clear();
+            v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            getContentResolver().update(out, v, null, null);
+            if (share) {
+              Intent i = new Intent(Intent.ACTION_SEND);
+              i.setType(mime);
+              i.putExtra(Intent.EXTRA_STREAM, out);
+              if (text != null && !text.isEmpty()) i.putExtra(Intent.EXTRA_TEXT, text);
+              i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+              chooser(i);
+            } else toast("បានរក្សាទុក · Saved (Downloads/VTH)");
+          } catch (Exception e) {
+            toast("មានបញ្ហា · Error");
+          } finally {
+            if (c != null) c.disconnect();
+          }
+        }
+      }).start();
+    }
+  }
 }
