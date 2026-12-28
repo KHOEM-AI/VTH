@@ -18,6 +18,44 @@ video{width:48%;background:#000;max-height:30vh}audio{display:block;max-width:10
 <div id="call" hidden><video id="mine" autoplay playsinline muted></video><video id="theirs" autoplay playsinline></video></div>
 <div id="log"></div>
 <footer><input id="text" placeholder="សរសេរសារ..."><button id="send">ផ្ញើ</button><input id="pick" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" hidden><button id="clip">📷</button><button id="rec">🎤</button></footer>
+<style>
+[hidden],#who:empty,header:has(+ #call[hidden]) #end{display:none!important}
+header{gap:8px;background:#12212f}#me{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:18px}
+header i{flex-basis:100%}#who{flex:1}
+header button,footer button{width:46px;height:46px;flex:none;padding:0;border-radius:50%;background:#22364a;color:#fff;display:flex;align-items:center;justify-content:center}
+#end{background:#dc2626!important}#send{background:#3b82f6!important}
+footer{background:#12212f;flex-wrap:nowrap}#text{border-radius:23px;padding:0 16px}
+#list{padding:8px}#list button{display:flex;align-items:center;gap:6px;border-radius:20px;background:#22364a;color:#fff}
+svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#log p{width:fit-content;max-width:85%}#log p.mine{margin-left:auto;background:#1d4ed8}
+#call{justify-content:center}#call video{border-radius:12px;aspect-ratio:3/4;object-fit:cover}
+</style>
+<script>
+function icon(n) {
+  const d = {
+    add: "M9 11a4 4 0 100-8 4 4 0 000 8zM2 21a7 7 0 0114 0M19 8v6M16 11h6",
+    users: "M9 11a4 4 0 100-8 4 4 0 000 8zM2 21a7 7 0 0114 0M16 4a4 4 0 010 7M18 14a7 7 0 014 7",
+    ban: "M12 21a9 9 0 100-18 9 9 0 000 18zM6 6l12 12",
+    phone: "M5 3h4l2 5-3 2a12 12 0 006 6l2-3 5 2v4a2 2 0 01-2 2A17 17 0 013 5a2 2 0 012-2",
+    video: "M3 6h12v12H3zM15 10l6-4v12l-6-4",
+    close: "M6 6l12 12M18 6L6 18",
+    send: "M22 2L11 13M22 2l-7 20-4-9-9-4z",
+    camera: "M3 7h4l2-3h6l2 3h4v13H3zM12 17a4 4 0 100-8 4 4 0 000 8",
+    mic: "M9 6a3 3 0 016 0v5a3 3 0 01-6 0zM5 11a7 7 0 0014 0M12 18v4",
+    stop: "M6 6h12v12H6z",
+    globe: "M12 21a9 9 0 100-18 9 9 0 000 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18",
+    lock: "M5 11h14v10H5zM8 11V7a4 4 0 018 0v4",
+  }[n];
+  return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>';
+}
+for (const [id, n, label] of [["newg", "add", "បង្កើតក្រុម"], ["editg", "users", "សមាជិក"], ["block", "ban", "Block"], ["voice", "phone", "ខល"], ["video", "video", "វីដេអូ"], ["end", "close", "បិទ"], ["send", "send", "ផ្ញើ"], ["clip", "camera", "រូប"], ["rec", "mic", "សំឡេង"]]) {
+  const b = document.getElementById(id);
+  b.innerHTML = icon(n);
+  b.title = label;
+  b.setAttribute("aria-label", label);
+}
+document.getElementById("who").before(document.createElement("i"));
+</script>
 <script>
 const $ = (id) => document.getElementById(id);
 $("inv").value = location.hash.slice(1); $("inv").hidden = !!$("inv").value;
@@ -55,7 +93,8 @@ function draw() {
   drawn = JSON.stringify(items);
   bar.replaceChildren(...items.map(([value, text, on]) => {
     const b = document.createElement("button");
-    b.textContent = text;
+    b.textContent = text.replace(/^(🌐|👥|🔒) /u, "");
+    b.insertAdjacentHTML("afterbegin", icon(value === "all" ? "globe" : value.startsWith("g:") ? "users" : "lock"));
     if (on) b.className = "on";
     b.onclick = () => { $("room").value = value; render(); draw(); };
     return b;
@@ -64,6 +103,7 @@ function draw() {
 function show(m) {
   const p = document.createElement("p");
   p.textContent = m.from + ": " + m.text;
+  if (m.from === me) p.className = "mine";
   if (m.media) {
     const ext = m.media.split(".").pop();
     const v = document.createElement(["jpg","png","gif","webp"].includes(ext) ? "img" : ["mp4","webm"].includes(ext) ? "video" : "audio");
@@ -202,10 +242,10 @@ $("rec").onclick = async () => {
       r.readAsDataURL(new Blob(chunks, { type: chunks[0]?.type || "audio/webm" }));
       s.getTracks().forEach((t) => t.stop());
       rec = null;
-      $("rec").textContent = "🎤";
+      $("rec").innerHTML = icon("mic");
     };
     rec.start();
-    $("rec").textContent = "⏹ ផ្ញើ";
+    $("rec").innerHTML = icon("stop");
     setTimeout(() => rec?.state === "recording" && rec.stop(), 60000);
   } catch (err) { alert(err.message); }
 };
