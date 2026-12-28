@@ -37,7 +37,13 @@ header #myav{width:56px;height:56px}
 .reacts button{display:flex;align-items:center;gap:4px;padding:3px 9px 3px 3px;border-radius:20px;background:#22364a;color:#fff;font-size:14px}
 .reacts button.on{background:#f59e0b}.reacts b{font-weight:600}.reacts svg{width:28px;height:28px;flex:none}
 #rpick{position:fixed;z-index:50;display:grid;grid-template-columns:repeat(5,auto);gap:6px;padding:8px;border-radius:22px;background:#12212f;box-shadow:0 6px 24px #000a}
-#rpick button{padding:2px;border-radius:50%;background:none;user-select:none;-webkit-touch-callout:none}#rpick svg{width:46px;height:46px;transition:transform .12s}#rpick button:active svg{transform:scale(1.3)}#myav .av{width:100%;height:100%}
+#rpick button{padding:2px;border-radius:50%;background:none;user-select:none;-webkit-touch-callout:none}#rpick svg{width:46px;height:46px;transition:transform .12s}#rpick button:active svg{transform:scale(1.3)}
+#log p{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+#mshade{position:fixed;inset:0;background:#0008;z-index:60}
+#mmenu{position:fixed;left:0;right:0;bottom:0;z-index:61;background:#12212f;border-radius:20px 20px 0 0;padding:10px 12px 18px;display:flex;flex-direction:column;gap:6px}
+#mmenu button{display:flex;align-items:center;gap:14px;width:100%;padding:12px 14px;border-radius:14px;background:#1b3047;color:#fff;text-align:left;font-size:16px}
+#mmenu button span{display:flex;flex-direction:column}#mmenu small{opacity:.7;font-size:12px}
+#mmenu button.danger{color:#ff8a8a}#mmenu button.cancel{justify-content:center;background:none}#myav .av{width:100%;height:100%}
 </style>
 <script>
 function icon(n) {
@@ -269,9 +275,92 @@ function showReacts(list) {
   reacts = list;
   document.querySelectorAll(".reacts").forEach(paintReacts);
 }
+const MN = {
+  save: ["រក្សាទុក", "Save", "M12 3v12M8 11l4 4 4-4M4 17v3h16v-3"],
+  share: ["ចែករំលែក", "Share", "M18 8a3 3 0 100-6 3 3 0 000 6zM6 15a3 3 0 100-6 3 3 0 000 6zM18 22a3 3 0 100-6 3 3 0 000 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4"],
+  mine: ["លុបតែម្ខាង", "Delete for me", "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"],
+  all: ["លុបទាំងអស់", "Delete for everyone", "M3 6h18M8 6V3h8v3M6 6l1 15h10l1-15M10 10l4 6M14 10l-4 6"],
+};
+function mnClose() {
+  for (const id of ["mshade", "mmenu"]) document.getElementById(id)?.remove();
+}
+function mnOpen(m) {
+  mnClose();
+  const shade = document.createElement("div"), box = document.createElement("div");
+  shade.id = "mshade";
+  shade.onclick = mnClose;
+  box.id = "mmenu";
+  for (const k of m.from === me ? ["save", "share", "mine", "all"] : ["save", "share", "mine"]) {
+    const [kh, en, d] = MN[k], b = document.createElement("button");
+    b.className = k === "mine" || k === "all" ? "danger" : "";
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg><span><b>' + kh + "</b><small>" + en + "</small></span>";
+    b.onclick = () => { mnClose(); mnDo(k, m); };
+    box.append(b);
+  }
+  const c = document.createElement("button");
+  c.className = "cancel";
+  c.textContent = "បោះបង់ · Cancel";
+  c.onclick = mnClose;
+  box.append(c);
+  document.body.append(shade, box);
+}
+function mnLink(href, name) {
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+async function mnShare(m, path, name) {
+  try {
+    if (m.media && navigator.canShare) {
+      const blob = await (await fetch(path)).blob(), f = new File([blob], name, { type: blob.type });
+      if (navigator.canShare({ files: [f] })) return await navigator.share({ files: [f], text: m.text || "" });
+    }
+    if (navigator.share) return await navigator.share({ text: m.text || location.origin + path });
+  } catch (e) { if (e && e.name === "AbortError") return; }
+  try { await navigator.clipboard.writeText(m.text || ""); alert("បានចម្លង · Copied"); } catch { alert("ចែករំលែកមិនបាន · Cannot share"); }
+}
+async function mnDel(id, all) {
+  const r = await post("/delete", { id, all });
+  if (!r.ok) return alert("មានបញ្ហា · Error");
+  document.querySelector('#log p[data-id="' + id + '"]')?.remove();
+  msgs = msgs.filter((x) => x.id !== id);
+}
+function mnDo(k, m) {
+  const path = m.media ? "/media/" + m.media : "", name = m.media || "message-" + m.id + ".txt", app = window.VTHApp;
+  if (k === "save") {
+    if (m.media) return app ? app.save(path, name) : mnLink(path, name);
+    if (app) return app.saveText(name, m.text);
+    const u = URL.createObjectURL(new Blob([m.text], { type: "text/plain" }));
+    mnLink(u, name);
+    setTimeout(() => URL.revokeObjectURL(u), 5000);
+  } else if (k === "share") {
+    if (app) return m.media ? app.share(path, name, m.text || "") : app.shareText(m.text || "");
+    mnShare(m, path, name);
+  } else if (k === "mine") {
+    if (confirm("លុបសារនេះតែនៅខាងអ្នក? · Delete for me only?")) mnDel(m.id, false);
+  } else if (confirm("លុបសារនេះចេញពីទាំងអស់គ្នា? · Delete for everyone?")) mnDel(m.id, true);
+}
+function msgMenu(p, m) {
+  let timer = 0, sx = 0, sy = 0;
+  const stop = () => clearTimeout(timer);
+  p.addEventListener("pointerdown", (e) => {
+    if (e.target.closest(".reacts,audio,video,button,a")) return;
+    sx = e.clientX;
+    sy = e.clientY;
+    stop();
+    timer = setTimeout(() => { if (navigator.vibrate) navigator.vibrate(15); mnOpen(m); }, 450);
+  });
+  p.addEventListener("pointermove", (e) => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) stop(); });
+  for (const ev of ["pointerup", "pointercancel", "pointerleave"]) p.addEventListener(ev, stop);
+  p.addEventListener("contextmenu", (e) => { if (!e.target.closest(".reacts")) e.preventDefault(); });
+}
 function show(m) {
   const p = document.createElement("p");
   p.textContent = m.from + ": " + m.text;
+  p.dataset.id = m.id;
   if (m.from === me) p.className = "mine";
   p.prepend(avatar(m.from));
   if (m.media) {
@@ -282,6 +371,7 @@ function show(m) {
     p.append(v);
   }
   p.append(reactBar(m.id));
+  msgMenu(p, m);
   $("log").append(p);
   $("log").scrollTop = $("log").scrollHeight;
 }
@@ -294,6 +384,11 @@ async function poll() {
     if (!r.ok) throw new Error(r.status);
     $("auth").style.display = "none";
     const d = await r.json();
+    if (d.gone && d.gone.length) {
+      const g = new Set(d.gone);
+      msgs = msgs.filter((m) => !g.has(m.id));
+      document.querySelectorAll("#log p[data-id]").forEach((el) => g.has(Number(el.dataset.id)) && el.remove());
+    }
     window.blockedList = d.blocked; me = d.name; $("me").textContent = me;
     rooms(d);
     showAvatars(d.avatars);

@@ -199,12 +199,27 @@ http.createServer((req, res) => {
       }
       if (url.pathname === "/react") {
         const m = history.find((x) => x.id === b.id);
-        if (!m || !canSee(m, name) || (m.to && blocked(m.from, m.to))) return json(res, 404, {});
+        if (!m || m.del || !canSee(m, name) || (m.to && blocked(m.from, m.to))) return json(res, 404, {});
         if (!["like", "dislike", "love", "pity", "sad", "kid", "girl", "boy", "wow", "angry"].includes(b.r)) return json(res, 400, {});
         if (limited("react:" + name, 60, 6e4)) return json(res, 429, {});
         const r = new Map(Object.entries(m.r || {}));
         if (r.get(name) === b.r) r.delete(name); else r.set(name, b.r);
         m.r = Object.fromEntries(r);
+        save();
+        return json(res, 200, {});
+      }
+      if (url.pathname === "/delete") {
+        const m = history.find((x) => x.id === b.id);
+        if (!m || m.del || !canSee(m, name)) return json(res, 404, {});
+        if (limited("del:" + name, 60, 6e4)) return json(res, 429, {});
+        if (b.all) {
+          if (m.from !== name) return json(res, 403, {});
+          if (m.media) fs.rmSync(p("media/" + m.media), { force: true });
+          delete m.media;
+          delete m.r;
+          m.text = "(deleted)";
+          m.del = 1;
+        } else if (!(m.hid || []).includes(name)) m.hid = [...(m.hid || []), name];
         save();
         return json(res, 200, {});
       }
@@ -229,7 +244,7 @@ http.createServer((req, res) => {
     seen.set(name, Date.now());
     const signals = inbox.get(name) || [];
     inbox.delete(name);
-    return json(res, 200, { name, signals, avatars: Object.fromEntries([...avatars].map(([n, a]) => [n, a.v])), reactions: Object.fromEntries(history.filter((m) => m.r && canSee(m, name)).map((m) => [m.id, m.r])), blocked: blocks.get(name) || [], users: [...users.keys()], groups: [...groups].filter(([g]) => inGroup(g, name)).map(([g, v]) => ({ id: g, name: v.name })), messages: history.filter((m) => m.id > after && canSee(m, name)), online: [...seen].filter(([, t]) => Date.now() - t < 10000).map(([n]) => n) });
+    return json(res, 200, { name, signals, avatars: Object.fromEntries([...avatars].map(([n, a]) => [n, a.v])), reactions: Object.fromEntries(history.filter((m) => m.r && canSee(m, name)).map((m) => [m.id, m.r])), blocked: blocks.get(name) || [], users: [...users.keys()], groups: [...groups].filter(([g]) => inGroup(g, name)).map(([g, v]) => ({ id: g, name: v.name })), gone: history.filter((m) => (m.del || (m.hid || []).includes(name)) && canSee(m, name)).map((m) => m.id).slice(-300), messages: history.filter((m) => m.id > after && canSee(m, name) && !m.del && !(m.hid || []).includes(name)), online: [...seen].filter(([, t]) => Date.now() - t < 10000).map(([n]) => n) });
   }
   if (url.pathname === "/avatar") {
     const a = avatars.get(url.searchParams.get("u"));
