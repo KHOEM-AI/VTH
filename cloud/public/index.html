@@ -27,7 +27,9 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 #log p b{display:block;font-size:13px;opacity:.7}#log .mine p b{display:none}
 #log p span{white-space:pre-wrap}#log p img,#log p video{display:block;width:auto;max-width:100%;max-height:60vh;border-radius:10px;margin-top:4px}
 #call{justify-content:center}#call video{border-radius:12px;aspect-ratio:3/4;object-fit:cover}
+#log p{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}#log p img{-webkit-user-drag:none}
 .st{width:34px;height:34px;stroke-width:2.2}
+#log p .feelbtn{width:auto;height:34px;margin-top:6px;padding:0 14px;border-radius:17px;background:#0b1620aa;color:#fff;display:flex;align-items:center;gap:6px;font-size:13px}
 #log p .big{width:88px;height:88px;display:block}
 .reacts{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.reacts:empty{display:none}
 .reacts button{display:flex;align-items:center;gap:4px;padding:3px 8px;border-radius:14px;background:#0b1620aa;color:#fff;font-size:13px}
@@ -96,9 +98,30 @@ for (const k of Object.keys(STICKERS)) {
   $("tray").append(b);
 }
 $("feel").onclick = () => { if ($("tray").hidden || target !== null) tray(null); else $("tray").hidden = true; };
+// the tray opens under a finger that is still down; the click from lifting it must not close it
+let keep = false;
+document.addEventListener("pointerdown", () => { keep = false; }, true);
 document.addEventListener("click", (e) => {
-  if (!e.target.closest("#tray,#feel,#log p")) $("tray").hidden = true;
+  if (!keep && !e.target.closest("#tray,#feel,#log p")) $("tray").hidden = true;
 });
+function hold(el, id) {
+  let timer, x, y, held = false;
+  const stop = () => clearTimeout(timer);
+  const open = () => { stop(); held = keep = true; tray(id); };
+  el.addEventListener("pointerdown", (e) => {
+    stop(); held = false;
+    if (e.button || e.target.closest("button")) return;
+    x = e.clientX; y = e.clientY;
+    timer = setTimeout(open, 500);
+  }, true); // capture: the built-in audio and video controls swallow events before they bubble
+  // moving the finger means scrolling, not holding
+  el.addEventListener("pointermove", (e) => { if (Math.hypot(e.clientX - x, e.clientY - y) > 10) stop(); }, true);
+  for (const type of ["pointerup", "pointercancel", "pointerleave"]) el.addEventListener(type, stop, true);
+  // Android shows its own menu on a long press; open the reactions instead
+  el.addEventListener("contextmenu", (e) => { e.preventDefault(); open(); }, true);
+  // the click that follows a long press must not start the video or voice
+  el.addEventListener("click", (e) => { if (held) { held = false; e.preventDefault(); e.stopPropagation(); } }, true);
+}
 function showReactions(row) {
   const mine = reactions[row.dataset.id] || {}, count = {};
   Object.values(mine).forEach((r) => { count[r] = (count[r] || 0) + 1; });
@@ -147,11 +170,20 @@ function add(m) {
     v.src = "/media/" + m.id; v.controls = true; v.preload = "none";
     p.append(v);
   }
+  if (/^(audio|video)\//.test(m.type || "")) {
+    // the built-in players keep long presses to themselves, so voice and video also get a button
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "feelbtn";
+    b.innerHTML = icon("smile") + "អារម្មណ៍";
+    b.onclick = () => tray(m.id);
+    p.append(b);
+  }
   const chips = document.createElement("div");
   chips.className = "reacts";
   p.append(chips);
-  // tap a message to react; taps on a player keep working as before
+  // tap text to react, or press and hold anything (photo, voice, video); a tap on a player still plays it
   p.onclick = (e) => { if (!e.target.closest("audio,video,button")) tray(m.id); };
+  hold(p, m.id);
   $("log").append(row);
   showReactions(row);
   $("log").scrollTop = $("log").scrollHeight;
