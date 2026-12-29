@@ -6,6 +6,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS seen(name TEXT PRIMARY KEY, t INTEGER)",
   "CREATE TABLE IF NOT EXISTS ids(id TEXT PRIMARY KEY, name TEXT)",
   "CREATE TABLE IF NOT EXISTS limits(k TEXT PRIMARY KEY, n INTEGER, reset INTEGER)",
+  "CREATE TABLE IF NOT EXISTS avatars(name TEXT PRIMARY KEY, v INTEGER, data TEXT)",
 ];
 const TYPES = /^(audio\/(webm|ogg|mp4)|image\/(jpeg|png|gif|webp)|video\/(mp4|webm))$/;
 const MAX_FILE = 1024 * 1024, KEEP = 300;
@@ -77,13 +78,15 @@ export default {
     if (path === "/poll") {
       await db("INSERT INTO seen VALUES(?1,?2) ON CONFLICT(name) DO UPDATE SET t=?2 WHERE t<?3", name, now, now - 20000).run();
       const after = Number(url.searchParams.get("after")) || 0;
-      const [messages, signals, online] = await env.DB.batch([
+      const [messages, signals, online, avatars] = await env.DB.batch([
         db("SELECT id, sender AS \"from\", text, type FROM msgs WHERE id>? ORDER BY id", after),
         db("DELETE FROM signals WHERE dest=? RETURNING id, sender, data", name),
         db("SELECT name FROM seen WHERE t>?", now - 45000),
+        db("SELECT name, v FROM avatars"),
       ]);
       return json({
         name, messages: messages.results, online: online.results.map((r) => r.name),
+        avatars: Object.fromEntries(avatars.results.map((a) => [a.name, a.v])),
         signals: signals.results.sort((a, b) => a.id - b.id).map((s) => ({ from: s.sender, data: JSON.parse(s.data) })),
       });
     }
@@ -93,12 +96,25 @@ export default {
       if (!m?.type) return json({}, 404);
       return new Response(new Uint8Array(m.data), { headers: { "Content-Type": m.type, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400" } });
     }
+    if (path === "/avatar" && req.method === "GET") {
+      const a = await db("SELECT data FROM avatars WHERE name=?", url.searchParams.get("u") || "").first();
+      if (!a) return json({}, 404);
+      return new Response(Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0)), { headers: { "Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=31536000" } });
+    }
     if (path === "/ice") return json([{ urls: "stun:stun.l.google.com:19302" }, ...JSON.parse(env.TURN || "[]")]);
     if (req.method !== "POST") return json({}, 404);
 
     if (path === "/logout") {
       await env.DB.batch([db("DELETE FROM sessions WHERE name=?", name), db("DELETE FROM seen WHERE name=?", name)]);
       return json({}, 200, { "Set-Cookie": "s=; Path=/; Max-Age=0" });
+    }
+    if (path === "/avatar") {
+      const b = await req.json().catch(() => ({}));
+      const m = /^data:image\/jpeg;base64,([A-Za-z0-9+\/]+=*)$/.exec(String(b.image || ""));
+      if (!m || m[1].length > 200000) return json({ error: "រូបមិនត្រឹមត្រូវ ឬធំពេក" }, 400);
+      if (await limited("avatar:" + name, 5, 6e4)) return json({ error: "ប្ដូររូបញឹកពេក" }, 429);
+      await db("INSERT INTO avatars VALUES(?1,?2,?3) ON CONFLICT(name) DO UPDATE SET v=?2, data=?3", name, now, m[1]).run();
+      return json({});
     }
     if (path === "/signal") {
       const raw = await req.text();
