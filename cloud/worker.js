@@ -7,7 +7,11 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS ids(id TEXT PRIMARY KEY, name TEXT)",
   "CREATE TABLE IF NOT EXISTS limits(k TEXT PRIMARY KEY, n INTEGER, reset INTEGER)",
   "CREATE TABLE IF NOT EXISTS avatars(name TEXT PRIMARY KEY, v INTEGER, data TEXT)",
+  "CREATE TABLE IF NOT EXISTS reacts(msg INTEGER, name TEXT, r TEXT, PRIMARY KEY(msg, name))",
+  "CREATE TABLE IF NOT EXISTS version(k TEXT PRIMARY KEY, v INTEGER)",
 ];
+// keys of the drawings in public/stickers.js
+const STICKERS = ["like", "dislike", "heart", "hearts", "broken", "love", "smitten", "kiss", "ok", "clap", "handshake", "couple"];
 const TYPES = /^(audio\/(webm|ogg|mp4)|image\/(jpeg|png|gif|webp)|video\/(mp4|webm))$/;
 const MAX_FILE = 1024 * 1024, KEEP = 300;
 let ready = false;
@@ -84,8 +88,15 @@ export default {
         db("SELECT name FROM seen WHERE t>?", now - 45000),
         db("SELECT name, v FROM avatars"),
       ]);
+      // reactions are sent only when they changed, so polling stays cheap on the free plan
+      const rv = (await db("SELECT v FROM version WHERE k='reacts'").first())?.v || 0;
+      let reactions;
+      if (rv !== Number(url.searchParams.get("rv") ?? -1)) {
+        reactions = {};
+        for (const x of (await db("SELECT msg, name, r FROM reacts").all()).results) (reactions[x.msg] ||= {})[x.name] = x.r;
+      }
       return json({
-        name, messages: messages.results, online: online.results.map((r) => r.name),
+        rv, reactions, name, messages: messages.results, online: online.results.map((r) => r.name),
         avatars: Object.fromEntries(avatars.results.map((a) => [a.name, a.v])),
         signals: signals.results.sort((a, b) => a.id - b.id).map((s) => ({ from: s.sender, data: JSON.parse(s.data) })),
       });
@@ -123,6 +134,21 @@ export default {
       await db("INSERT INTO signals(dest,sender,data) SELECT name,?,? FROM users WHERE name=?", name, JSON.stringify(b.data), String(b.to)).run();
       return json({});
     }
+    if (path === "/react") {
+      const b = await req.json().catch(() => ({}));
+      if (!STICKERS.includes(b.r)) return json({}, 400);
+      if (await limited("react:" + name, 60, 6e4)) return json({ error: "ចុចញឹកពេក" }, 429);
+      const id = Number(b.id) || 0;
+      if (!await db("SELECT 1 FROM msgs WHERE id=?", id).first()) return json({}, 404);
+      const old = await db("SELECT r FROM reacts WHERE msg=? AND name=?", id, name).first();
+      await env.DB.batch([
+        // the same choice again takes the reaction back
+        old?.r === b.r ? db("DELETE FROM reacts WHERE msg=? AND name=?", id, name)
+          : db("INSERT INTO reacts VALUES(?1,?2,?3) ON CONFLICT(msg,name) DO UPDATE SET r=?3", id, name, b.r),
+        db("INSERT INTO version VALUES('reacts',1) ON CONFLICT(k) DO UPDATE SET v=v+1"),
+      ]);
+      return json({});
+    }
     if (path === "/send" || path === "/upload") {
       if (await limited("send:" + name, 30, 6e4)) return json({ error: "ផ្ញើញឹកពេក" }, 429);
       let text = "", type = null, data = null;
@@ -131,11 +157,18 @@ export default {
         if (!TYPES.test(type) || Number(req.headers.get("content-length")) > MAX_FILE) return json({ error: "ប្រភេទ ឬទំហំមិនត្រឹមត្រូវ (≤1 MB)" }, 400);
         data = await req.arrayBuffer();
         if (data.byteLength > MAX_FILE) return json({ error: "ធំពេក" }, 413);
-      } else text = String((await req.json()).text || "").slice(0, 4000);
+      } else {
+        const b = await req.json();
+        if (b.sticker !== undefined) {
+          if (!STICKERS.includes(b.sticker)) return json({}, 400);
+          type = "sticker"; text = b.sticker;
+        } else text = String(b.text || "").slice(0, 4000);
+      }
       if (!text && !data) return json({ error: "សារទទេ" }, 400);
       await env.DB.batch([
         db("INSERT INTO msgs(sender,text,type,data) VALUES(?,?,?,?)", name, text, type, data),
         db("DELETE FROM msgs WHERE id <= (SELECT MAX(id) FROM msgs) - ?", KEEP),
+        db("DELETE FROM reacts WHERE msg <= (SELECT MAX(id) FROM msgs) - ?", KEEP),
       ]);
       return json({});
     }

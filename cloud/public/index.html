@@ -27,6 +27,14 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 #log p b{display:block;font-size:13px;opacity:.7}#log .mine p b{display:none}
 #log p span{white-space:pre-wrap}#log p img,#log p video{display:block;width:auto;max-width:100%;max-height:60vh;border-radius:10px;margin-top:4px}
 #call{justify-content:center}#call video{border-radius:12px;aspect-ratio:3/4;object-fit:cover}
+.st{width:34px;height:34px;stroke-width:2.2}
+#log p .big{width:88px;height:88px;display:block}
+.reacts{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.reacts:empty{display:none}
+.reacts button{display:flex;align-items:center;gap:4px;padding:3px 8px;border-radius:14px;background:#0b1620aa;color:#fff;font-size:13px}
+.reacts button.on{background:#f59e0b;color:#111}.reacts .st{width:20px;height:20px}
+#tray{position:fixed;left:8px;right:8px;bottom:70px;z-index:8;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:10px;border-radius:18px;background:#1b3047;box-shadow:0 6px 24px #000a}
+#tray button{display:flex;justify-content:center;padding:8px;border-radius:14px;background:none;color:#fff}#tray button:active{background:#22364a}
+#tray .st{width:44px;height:44px}
 </style></head><body>
 <form id="auth" style="position:fixed;inset:0;background:#0b1620;padding:24px;display:none;flex-direction:column;gap:10px;justify-content:center;z-index:9">
 <h2>VTH Chat</h2><input id="u" placeholder="អ៊ីមែល ឬលេខទូរសព្ទ" autocomplete="username" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" style="flex:0"><input id="pw" type="password" placeholder="Password (6 តួ+)" autocomplete="current-password" style="flex:0">
@@ -35,8 +43,10 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 <select id="who" aria-label="អ្នកដែលត្រូវខល"></select><button id="voice" title="ខល" aria-label="ខល"></button><button id="video" title="វីដេអូ" aria-label="វីដេអូ"></button><button id="end" title="បិទការខល" aria-label="បិទការខល"></button></header>
 <div id="call" hidden><video id="mine" autoplay playsinline muted></video><video id="theirs" autoplay playsinline></video></div>
 <div id="log"></div>
-<footer><input id="text" placeholder="សរសេរសារ..."><button id="send" title="ផ្ញើ" aria-label="ផ្ញើ"></button><input id="pick" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" hidden><button id="clip" title="រូប ឬវីដេអូ" aria-label="រូប ឬវីដេអូ"></button><button id="rec" title="ថតសំឡេង" aria-label="ថតសំឡេង"></button></footer>
+<footer><input id="text" placeholder="សរសេរសារ..."><button id="send" title="ផ្ញើ" aria-label="ផ្ញើ"></button><button id="feel" title="សញ្ញាអារម្មណ៍" aria-label="សញ្ញាអារម្មណ៍"></button><input id="pick" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" hidden><button id="clip" title="រូប ឬវីដេអូ" aria-label="រូប ឬវីដេអូ"></button><button id="rec" title="ថតសំឡេង" aria-label="ថតសំឡេង"></button></footer>
 <input id="face" type="file" accept="image/*" hidden>
+<div id="tray" hidden></div>
+<script src="/stickers.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -51,9 +61,45 @@ const ICONS = {
   camera: "M3 7h4l2-3h6l2 3h4v13H3zM12 17a4 4 0 100-8 4 4 0 000 8",
   mic: "M9 6a3 3 0 016 0v5a3 3 0 01-6 0zM5 11a7 7 0 0014 0M12 18v4",
   stop: "M6 6h12v12H6z",
+  smile: "M12 21a9 9 0 100-18 9 9 0 000 18zM8 14c2 3 6 3 8 0M9 9v1M15 9v1",
 };
 const icon = (n) => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICONS[n] + '"/></svg>';
-for (const [id, n] of [["out", "logout"], ["voice", "phone"], ["video", "video"], ["end", "close"], ["send", "send"], ["clip", "camera"], ["rec", "mic"]]) $(id).innerHTML = icon(n);
+for (const [id, n] of [["out", "logout"], ["voice", "phone"], ["video", "video"], ["end", "close"], ["send", "send"], ["clip", "camera"], ["rec", "mic"], ["feel", "smile"]]) $(id).innerHTML = icon(n);
+
+// one tray for both uses: send a feeling (target = null) or react to a message (target = its id)
+let target = null, reactions = {}, rv = -1;
+function tray(id) {
+  target = id;
+  $("tray").hidden = false;
+}
+for (const k of Object.keys(STICKERS)) {
+  const b = document.createElement("button");
+  b.innerHTML = sticker(k);
+  b.title = STICKERS[k][0]; b.dataset.k = k;
+  b.onclick = async () => {
+    $("tray").hidden = true;
+    const r = await (target === null ? post("/send", { sticker: k }) : post("/react", { id: target, r: k }));
+    if (!r.ok) alert((await r.json()).error || "ផ្ញើមិនបាន");
+  };
+  $("tray").append(b);
+}
+$("feel").onclick = () => { if ($("tray").hidden || target !== null) tray(null); else $("tray").hidden = true; };
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("#tray,#feel,#log p")) $("tray").hidden = true;
+});
+function showReactions(row) {
+  const mine = reactions[row.dataset.id] || {}, count = {};
+  Object.values(mine).forEach((r) => { count[r] = (count[r] || 0) + 1; });
+  row.querySelector(".reacts").replaceChildren(...Object.keys(count).filter((k) => STICKERS[k]).map((k) => {
+    const b = document.createElement("button");
+    b.className = mine[me] === k ? "on" : "";
+    b.innerHTML = sticker(k);
+    b.append(String(count[k]));
+    b.title = Object.keys(mine).filter((n) => mine[n] === k).join(", ");
+    b.onclick = (e) => { e.stopPropagation(); post("/react", { id: Number(row.dataset.id), r: k }); };
+    return b;
+  }));
+}
 
 let avatars = {};
 function paint(el) {
@@ -80,21 +126,29 @@ function add(m) {
   const row = document.createElement("div"), p = document.createElement("p"), who = document.createElement("b"), text = document.createElement("span");
   row.className = m.from === me ? "row mine" : "row";
   who.textContent = m.from; text.textContent = m.text || "";
+  row.dataset.id = m.id;
+  if (m.type === "sticker" && STICKERS[m.text]) { text.innerHTML = sticker(m.text); text.firstChild.classList.add("big"); }
   p.append(who, text);
   row.append(avatar(m.from), p);
-  if (m.type) {
+  if (m.type && m.type !== "sticker") {
     const v = document.createElement(m.type.split("/")[0] === "image" ? "img" : m.type.split("/")[0]);
     v.src = "/media/" + m.id; v.controls = true; v.preload = "none";
     p.append(v);
   }
+  const chips = document.createElement("div");
+  chips.className = "reacts";
+  p.append(chips);
+  // tap a message to react; taps on a player keep working as before
+  p.onclick = (e) => { if (!e.target.closest("audio,video,button")) tray(m.id); };
   $("log").append(row);
+  showReactions(row);
   $("log").scrollTop = $("log").scrollHeight;
 }
 
 let since = 0;
 async function poll() {
   try {
-    const r = await fetch("/poll?after=" + since);
+    const r = await fetch("/poll?after=" + since + "&rv=" + rv);
     if (r.status === 401) { $("auth").style.display = "flex"; return setTimeout(poll, 2000); }
     if (!r.ok) throw new Error(r.status);
     $("auth").style.display = "none";
@@ -103,7 +157,10 @@ async function poll() {
     me = d.name; $("me").textContent = me;
     avatars = d.avatars || {};
     if (newMe || changed) { showMe(); document.querySelectorAll("#log .av").forEach(paint); }
+    rv = d.rv;
+    if (d.reactions) reactions = d.reactions;
     d.messages.forEach((m) => { since = m.id; add(m); });
+    if (d.reactions) document.querySelectorAll("#log .row").forEach(showReactions);
     const names = d.online.filter((n) => n !== me);
     if (!$("who").options.length || names.join() !== [...$("who").options].map((o) => o.value).filter(Boolean).join()) {
       const old = $("who").value;
