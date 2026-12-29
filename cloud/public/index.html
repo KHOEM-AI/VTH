@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="km"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VTH Chat</title>
+<style>
+body{margin:0;font-family:sans-serif;background:#0b1620;color:#eee;display:flex;flex-direction:column;height:100dvh}
+header,footer,#call{padding:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#log{flex:1;overflow:auto;padding:8px}#log p{background:#17293a;padding:8px;border-radius:8px;margin:6px 0;overflow-wrap:anywhere}
+input{flex:1;min-width:0}input,button,select{font-size:16px;padding:8px;border-radius:8px;border:0}
+video{width:48%;background:#000;max-height:30vh}audio{display:block;max-width:100%}
+</style></head><body>
+<form id="auth" style="position:fixed;inset:0;background:#0b1620;padding:24px;display:none;flex-direction:column;gap:10px;justify-content:center;z-index:9">
+<h2>VTH Chat</h2><input id="u" placeholder="ឈ្មោះ" autocomplete="username" style="flex:0"><input id="pw" type="password" placeholder="Password (8 តួ+)" style="flex:0">
+<input id="inv" placeholder="លេខកូដអញ្ជើញ (តែពេលចុះឈ្មោះ)" style="flex:0"><button>ចូល</button><button type="button" id="reg">ចុះឈ្មោះ</button></form>
+<header><b id="me"></b><select id="who"></select>
+<button id="voice">📞 ខល</button><button id="video">🎥 វីដេអូ</button><button id="out">🚪</button><button id="end">⛔ បិទ</button></header>
+<div id="call" hidden><video id="mine" autoplay playsinline muted></video><video id="theirs" autoplay playsinline></video></div>
+<div id="log"></div>
+<footer><input id="text" placeholder="សរសេរសារ..."><button id="send">ផ្ញើ</button><input id="pick" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" hidden><button id="clip">📷</button><button id="rec">🎤</button></footer>
+<script>
+const $ = (id) => document.getElementById(id);
+const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+let me, pc, peer, stream, waiting = [], queue = Promise.resolve(), rec;
+const signal = (data, to = peer) => post("/signal", { to, data });
+
+function add(m) {
+  const p = document.createElement("p");
+  p.textContent = m.from + ": " + m.text;
+  if (m.type) {
+    const v = document.createElement(m.type.split("/")[0] === "image" ? "img" : m.type.split("/")[0]);
+    v.src = "/media/" + m.id; v.controls = true; v.preload = "none";
+    v.style.cssText = "display:block;max-width:100%;max-height:60vh";
+    p.append(v);
+  }
+  $("log").append(p);
+  $("log").scrollTop = $("log").scrollHeight;
+}
+
+let since = 0;
+async function poll() {
+  try {
+    const r = await fetch("/poll?after=" + since);
+    if (r.status === 401) { $("auth").style.display = "flex"; return setTimeout(poll, 2000); }
+    if (!r.ok) throw new Error(r.status);
+    $("auth").style.display = "none";
+    const d = await r.json();
+    me = d.name; $("me").textContent = me;
+    d.messages.forEach((m) => { since = m.id; add(m); });
+    const names = d.online.filter((n) => n !== me);
+    if (names.join() !== [...$("who").options].map((o) => o.value).join()) {
+      const old = $("who").value;
+      $("who").replaceChildren(...names.map((n) => new Option(n)));
+      if (names.includes(old)) $("who").value = old;
+    }
+    d.signals.forEach((m) => { queue = queue.then(() => onSignal(m)).catch((err) => { alert(err.message); hang(); }); });
+  } catch { $("me").textContent = "⚠️ ដាច់ការតភ្ជាប់"; }
+  setTimeout(poll, pc ? 1500 : document.hidden ? 15000 : 3000);
+}
+poll();
+
+async function open(video) {
+  stream = await navigator.mediaDevices.getUserMedia({ audio: true, video });
+  const iceServers = await (await fetch("/ice")).json();
+  pc = new RTCPeerConnection({ iceServers });
+  stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+  pc.onicecandidate = (e) => e.candidate && signal({ ice: e.candidate });
+  pc.ontrack = (e) => { $("theirs").srcObject = e.streams[0]; };
+  $("mine").srcObject = stream;
+  $("call").hidden = false;
+}
+function hang() {
+  pc?.close();
+  stream?.getTracks().forEach((t) => t.stop());
+  pc = stream = peer = null;
+  waiting = [];
+  $("call").hidden = true;
+}
+async function flush() { for (const c of waiting.splice(0)) await pc.addIceCandidate(c); }
+
+async function onSignal({ from, data }) {
+  if (data.offer) {
+    if (pc || !confirm(from + " កំពុងខល។ ទទួល?")) return signal({ bye: true }, from);
+    peer = from;
+    await open(data.video);
+    await pc.setRemoteDescription(data.offer);
+    await pc.setLocalDescription(await pc.createAnswer());
+    await signal({ answer: pc.localDescription });
+    await flush();
+  } else if (from !== peer && !data.ice) return;
+  else if (data.answer) { await pc.setRemoteDescription(data.answer); await flush(); }
+  else if (data.ice) { pc?.remoteDescription ? await pc.addIceCandidate(data.ice) : waiting.push(data.ice); }
+  else if (data.bye) hang();
+}
+
+async function call(video) {
+  if (pc || !$("who").value) return;
+  peer = $("who").value;
+  try {
+    await open(video);
+    await pc.setLocalDescription(await pc.createOffer());
+    await signal({ offer: pc.localDescription, video });
+  } catch (err) { alert(err.message); hang(); }
+}
+$("voice").onclick = () => call(false);
+$("video").onclick = () => call(true);
+$("end").onclick = () => { if (peer) signal({ bye: true }); hang(); };
+$("send").onclick = () => { const t = $("text").value.trim(); if (t) post("/send", { text: t }); $("text").value = ""; };
+$("text").onkeydown = (e) => { if (e.key === "Enter") $("send").click(); };
+$("clip").onclick = () => $("pick").click();
+async function upload(blob) {
+  if (blob.size > 1024 * 1024) return alert("ឯកសារធំពេក (អតិបរមា 1 MB)");
+  const r = await fetch("/upload", { method: "POST", headers: { "Content-Type": blob.type.split(";")[0] }, body: blob });
+  if (!r.ok) alert((await r.json()).error || "ផ្ញើមិនបាន");
+}
+async function shrink(file) {
+  if (!file.type.startsWith("image/") || file.type === "image/gif") return file;
+  const img = await createImageBitmap(file);
+  const k = Math.min(1, 1280 / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  c.width = img.width * k; c.height = img.height * k;
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.7));
+}
+$("pick").onchange = async () => {
+  const f = $("pick").files[0];
+  $("pick").value = "";
+  if (f) await upload(await shrink(f));
+};
+$("out").onclick = async () => { hang(); await post("/logout", {}); location.reload(); };
+$("rec").onclick = async () => {
+  if (rec) { rec.stop(); return; }
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const chunks = [];
+    rec = new MediaRecorder(s, { audioBitsPerSecond: 32000 });
+    rec.ondataavailable = (e) => chunks.push(e.data);
+    rec.onstop = () => {
+      upload(new Blob(chunks, { type: chunks[0]?.type || "audio/webm" }));
+      s.getTracks().forEach((t) => t.stop());
+      rec = null;
+      $("rec").textContent = "🎤";
+    };
+    rec.start();
+    $("rec").textContent = "⏹ ផ្ញើ";
+    setTimeout(() => rec?.state === "recording" && rec.stop(), 60000);
+  } catch (err) { alert(err.message); }
+};
+async function auth(path) {
+  const r = await post(path, { name: $("u").value, password: $("pw").value, invite: $("inv").value.trim() });
+  if (!r.ok) alert((await r.json()).error || "មានបញ្ហា");
+  else $("pw").value = "";
+}
+$("auth").onsubmit = (e) => { e.preventDefault(); auth("/login"); };
+$("reg").onclick = () => auth("/register");
+</script></body></html>
+

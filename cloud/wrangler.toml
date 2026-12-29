@@ -1,0 +1,11 @@
+name = "vth-chat"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "vth-chat"
+database_id = "256a39fd-f150-4cb4-9286-df51e751c8b9"
