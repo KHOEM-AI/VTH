@@ -7,31 +7,87 @@ header,footer,#call{padding:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:
 #log{flex:1;overflow:auto;padding:8px}#log p{background:#17293a;padding:8px;border-radius:8px;margin:6px 0;overflow-wrap:anywhere}
 input{flex:1;min-width:0}input,button,select{font-size:16px;padding:8px;border-radius:8px;border:0}
 video{width:48%;background:#000;max-height:30vh}audio{display:block;max-width:100%}
+[hidden],header:has(+ #call[hidden]) #end{display:none!important}
+header{gap:8px;background:#12212f}
+#profile{display:flex;align-items:center;gap:10px;flex-basis:100%;min-width:0}
+#me{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:18px}
+#who{flex:1;min-width:0;height:46px;border-radius:23px;background:#22364a;color:#fff;padding:0 14px}
+header button,footer button{width:46px;height:46px;flex:none;padding:0;border-radius:50%;background:#22364a;color:#fff;display:flex;align-items:center;justify-content:center}
+#end{background:#dc2626!important}#send{background:#3b82f6!important}#rec.on{background:#dc2626}
+footer{background:#12212f;flex-wrap:nowrap}#text{height:46px;border-radius:23px;padding:0 16px;box-sizing:border-box}
+svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.av{position:relative;width:36px;height:36px;flex:none;border-radius:50%;overflow:hidden;background:#334155;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:600;text-transform:uppercase}
+.av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#myav{width:56px;height:56px;background:none;overflow:visible}#myav .av{width:56px;height:56px;font-size:22px}
+#myav i{position:absolute;right:-4px;bottom:-4px;background:#3b82f6;border-radius:50%;padding:4px;display:flex}#myav i svg{width:13px;height:13px}
+#myav{position:relative}
+.row{display:flex;gap:8px;align-items:flex-end;margin:8px 0}.row.mine{flex-direction:row-reverse}
+#log p{margin:0;max-width:78%;min-width:0;padding:8px 12px;border-radius:16px 16px 16px 4px}
+#log .mine p{background:#1d4ed8;border-radius:16px 16px 4px 16px}
+#log p b{display:block;font-size:13px;opacity:.7}#log .mine p b{display:none}
+#log p span{white-space:pre-wrap}#log p img,#log p video{display:block;width:auto;max-width:100%;max-height:60vh;border-radius:10px;margin-top:4px}
+#call{justify-content:center}#call video{border-radius:12px;aspect-ratio:3/4;object-fit:cover}
 </style></head><body>
 <form id="auth" style="position:fixed;inset:0;background:#0b1620;padding:24px;display:none;flex-direction:column;gap:10px;justify-content:center;z-index:9">
 <h2>VTH Chat</h2><input id="u" placeholder="អ៊ីមែល ឬលេខទូរសព្ទ" autocomplete="username" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" style="flex:0"><input id="pw" type="password" placeholder="Password (6 តួ+)" autocomplete="current-password" style="flex:0">
 <button>ចូល</button><button type="button" id="reg">ចុះឈ្មោះ</button></form>
-<header><b id="me"></b><select id="who"></select>
-<button id="voice">📞 ខល</button><button id="video">🎥 វីដេអូ</button><button id="out">🚪</button><button id="end">⛔ បិទ</button></header>
+<header><div id="profile"><button id="myav" title="ប្ដូររូបរបស់ខ្ញុំ" aria-label="ប្ដូររូបរបស់ខ្ញុំ"></button><b id="me"></b><button id="out" title="ចាកចេញ" aria-label="ចាកចេញ"></button></div>
+<select id="who" aria-label="អ្នកដែលត្រូវខល"></select><button id="voice" title="ខល" aria-label="ខល"></button><button id="video" title="វីដេអូ" aria-label="វីដេអូ"></button><button id="end" title="បិទការខល" aria-label="បិទការខល"></button></header>
 <div id="call" hidden><video id="mine" autoplay playsinline muted></video><video id="theirs" autoplay playsinline></video></div>
 <div id="log"></div>
-<footer><input id="text" placeholder="សរសេរសារ..."><button id="send">ផ្ញើ</button><input id="pick" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" hidden><button id="clip">📷</button><button id="rec">🎤</button></footer>
+<footer><input id="text" placeholder="សរសេរសារ..."><button id="send" title="ផ្ញើ" aria-label="ផ្ញើ"></button><input id="pick" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" hidden><button id="clip" title="រូប ឬវីដេអូ" aria-label="រូប ឬវីដេអូ"></button><button id="rec" title="ថតសំឡេង" aria-label="ថតសំឡេង"></button></footer>
+<input id="face" type="file" accept="image/*" hidden>
 <script>
 const $ = (id) => document.getElementById(id);
 const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 let me, pc, peer, stream, waiting = [], queue = Promise.resolve(), rec;
 const signal = (data, to = peer) => post("/signal", { to, data });
+const ICONS = {
+  logout: "M10 17l5-5-5-5M15 12H3M14 3h6v18h-6",
+  phone: "M5 3h4l2 5-3 2a12 12 0 006 6l2-3 5 2v4a2 2 0 01-2 2A17 17 0 013 5a2 2 0 012-2",
+  video: "M3 6h12v12H3zM15 10l6-4v12l-6-4",
+  close: "M6 6l12 12M18 6L6 18",
+  send: "M22 2L11 13M22 2l-7 20-4-9-9-4z",
+  camera: "M3 7h4l2-3h6l2 3h4v13H3zM12 17a4 4 0 100-8 4 4 0 000 8",
+  mic: "M9 6a3 3 0 016 0v5a3 3 0 01-6 0zM5 11a7 7 0 0014 0M12 18v4",
+  stop: "M6 6h12v12H6z",
+};
+const icon = (n) => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICONS[n] + '"/></svg>';
+for (const [id, n] of [["out", "logout"], ["voice", "phone"], ["video", "video"], ["end", "close"], ["send", "send"], ["clip", "camera"], ["rec", "mic"]]) $(id).innerHTML = icon(n);
+
+let avatars = {};
+function paint(el) {
+  const user = el.dataset.user, v = avatars[user], letter = document.createTextNode((user || "?").slice(0, 1));
+  el.replaceChildren(letter);
+  if (!v) return;
+  const img = document.createElement("img");
+  img.alt = ""; img.src = "/avatar?u=" + encodeURIComponent(user) + "&v=" + v;
+  el.append(img);
+}
+function avatar(user) {
+  const el = document.createElement("span");
+  el.className = "av"; el.dataset.user = user;
+  paint(el);
+  return el;
+}
+function showMe() {
+  const badge = document.createElement("i");
+  badge.innerHTML = icon("camera");
+  $("myav").replaceChildren(avatar(me), badge);
+}
 
 function add(m) {
-  const p = document.createElement("p");
-  p.textContent = m.from + ": " + m.text;
+  const row = document.createElement("div"), p = document.createElement("p"), who = document.createElement("b"), text = document.createElement("span");
+  row.className = m.from === me ? "row mine" : "row";
+  who.textContent = m.from; text.textContent = m.text || "";
+  p.append(who, text);
+  row.append(avatar(m.from), p);
   if (m.type) {
     const v = document.createElement(m.type.split("/")[0] === "image" ? "img" : m.type.split("/")[0]);
     v.src = "/media/" + m.id; v.controls = true; v.preload = "none";
-    v.style.cssText = "display:block;max-width:100%;max-height:60vh";
     p.append(v);
   }
-  $("log").append(p);
+  $("log").append(row);
   $("log").scrollTop = $("log").scrollHeight;
 }
 
@@ -43,12 +99,15 @@ async function poll() {
     if (!r.ok) throw new Error(r.status);
     $("auth").style.display = "none";
     const d = await r.json();
+    const newMe = me !== d.name, changed = JSON.stringify(avatars) !== JSON.stringify(d.avatars || {});
     me = d.name; $("me").textContent = me;
+    avatars = d.avatars || {};
+    if (newMe || changed) { showMe(); document.querySelectorAll("#log .av").forEach(paint); }
     d.messages.forEach((m) => { since = m.id; add(m); });
     const names = d.online.filter((n) => n !== me);
-    if (names.join() !== [...$("who").options].map((o) => o.value).join()) {
+    if (!$("who").options.length || names.join() !== [...$("who").options].map((o) => o.value).filter(Boolean).join()) {
       const old = $("who").value;
-      $("who").replaceChildren(...names.map((n) => new Option(n)));
+      $("who").replaceChildren(...(names.length ? names.map((n) => new Option(n)) : [new Option("គ្មានអ្នកអនឡាញ", "")]));
       if (names.includes(old)) $("who").value = old;
     }
     d.signals.forEach((m) => { queue = queue.then(() => onSignal(m)).catch((err) => { alert(err.message); hang(); }); });
@@ -106,6 +165,19 @@ $("end").onclick = () => { if (peer) signal({ bye: true }); hang(); };
 $("send").onclick = () => { const t = $("text").value.trim(); if (t) post("/send", { text: t }); $("text").value = ""; };
 $("text").onkeydown = (e) => { if (e.key === "Enter") $("send").click(); };
 $("clip").onclick = () => $("pick").click();
+$("myav").onclick = () => $("face").click();
+$("face").onchange = async () => {
+  const f = $("face").files[0];
+  $("face").value = "";
+  if (!f) return;
+  try {
+    const img = await createImageBitmap(f), side = Math.min(img.width, img.height), c = document.createElement("canvas");
+    c.width = c.height = 256;
+    c.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256);
+    const r = await post("/avatar", { image: c.toDataURL("image/jpeg", 0.8) });
+    if (!r.ok) alert((await r.json()).error || "ដាក់រូបមិនបាន");
+  } catch { alert("បើករូបនេះមិនបាន"); }
+};
 async function upload(blob) {
   if (blob.size > 1024 * 1024) return alert("ឯកសារធំពេក (អតិបរមា 1 MB)");
   const r = await fetch("/upload", { method: "POST", headers: { "Content-Type": blob.type.split(";")[0] }, body: blob });
@@ -137,10 +209,12 @@ $("rec").onclick = async () => {
       upload(new Blob(chunks, { type: chunks[0]?.type || "audio/webm" }));
       s.getTracks().forEach((t) => t.stop());
       rec = null;
-      $("rec").textContent = "🎤";
+      $("rec").innerHTML = icon("mic");
+      $("rec").classList.remove("on");
     };
     rec.start();
-    $("rec").textContent = "⏹ ផ្ញើ";
+    $("rec").innerHTML = icon("stop");
+    $("rec").classList.add("on");
     setTimeout(() => rec?.state === "recording" && rec.stop(), 60000);
   } catch (err) { alert(err.message); }
 };
