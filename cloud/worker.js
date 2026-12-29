@@ -24,7 +24,8 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url), path = url.pathname, now = Date.now();
     const db = (sql, ...a) => env.DB.prepare(sql).bind(...a);
-    if (!env.INVITE) return json({ error: "INVITE secret is not set" }, 503);
+    const INVITE = env.INVITE || (await env.DB.prepare("SELECT v FROM config WHERE k=?").bind("INVITE").first().catch(() => null))?.v;
+    if (!INVITE) return json({ error: "INVITE secret is not set" }, 503);
     if (!ready) { await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s))); ready = true; }
     const limited = async (k, max, ms) => {
       const r = await db("INSERT INTO limits VALUES(?1,1,?2) ON CONFLICT(k) DO UPDATE SET n=CASE WHEN reset<?3 THEN 1 ELSE n+1 END, reset=CASE WHEN reset<?3 THEN ?2 ELSE reset END RETURNING n", k, now + ms, now).first();
@@ -41,7 +42,7 @@ export default {
       if (await limited("auth:" + ip, 30, 6e5) || await limited("user:" + user, 10, 6e5)) return json({ error: "សាកច្រើនពេក រង់ចាំ 10 នាទី" }, 429);
       const u = await db("SELECT salt,hash FROM users WHERE name=?", user).first();
       if (path === "/register") {
-        if (b.invite !== env.INVITE) return json({ error: "លេខកូដអញ្ជើញខុស" }, 403);
+        if (b.invite !== INVITE) return json({ error: "លេខកូដអញ្ជើញខុស" }, 403);
         if (!/^[\p{L}\p{M}\p{N}_ -]{2,30}$/u.test(user) || pw.length < 8) return json({ error: "ឈ្មោះ 2-30 តួ, password យ៉ាងតិច 8 តួ" }, 400);
         if (u) return json({ error: "ឈ្មោះនេះមានគេប្រើហើយ" }, 409);
         const salt = random(16);
