@@ -9,8 +9,8 @@ input{flex:1;min-width:0}input,button,select{font-size:16px;padding:8px;border-r
 video{width:48%;background:#000;max-height:30vh}audio{display:block;max-width:100%}
 </style></head><body>
 <form id="auth" style="position:fixed;inset:0;background:#0b1620;padding:24px;display:none;flex-direction:column;gap:10px;justify-content:center;z-index:9">
-<h2>VTH Chat</h2><input id="u" placeholder="ឈ្មោះ" autocomplete="username" style="flex:0"><input id="pw" type="password" placeholder="Password (8 តួ+)" style="flex:0">
-<input id="inv" placeholder="លេខកូដអញ្ជើញ (តែពេលចុះឈ្មោះ)" style="flex:0"><button>ចូល</button><button type="button" id="reg">ចុះឈ្មោះ</button></form>
+<h2>VTH Chat</h2><input id="u" placeholder="អ៊ីមែល ឬលេខទូរសព្ទ" autocomplete="username" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" style="flex:0"><input id="pw" type="password" placeholder="Password (6 តួ+)" autocomplete="current-password" style="flex:0">
+<button>ចូល</button><button type="button" id="reg">ចុះឈ្មោះ</button></form>
 <header><b id="me"></b><select id="who"></select>
 <button id="voice">📞 ខល</button><button id="video">🎥 វីដេអូ</button><button id="out">🚪</button><button id="end">⛔ បិទ</button></header>
 <div id="call" hidden><video id="mine" autoplay playsinline muted></video><video id="theirs" autoplay playsinline></video></div>
@@ -145,7 +145,7 @@ $("rec").onclick = async () => {
   } catch (err) { alert(err.message); }
 };
 async function auth(path) {
-  const r = await post(path, { name: $("u").value, password: $("pw").value, invite: $("inv").value.trim() });
+  const r = await post(path, { name: $("u").value, password: $("pw").value });
   if (!r.ok) alert((await r.json()).error || "មានបញ្ហា");
   else $("pw").value = "";
 }

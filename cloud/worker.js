@@ -4,6 +4,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS msgs(id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT, text TEXT, type TEXT, data BLOB)",
   "CREATE TABLE IF NOT EXISTS signals(id INTEGER PRIMARY KEY AUTOINCREMENT, dest TEXT, sender TEXT, data TEXT)",
   "CREATE TABLE IF NOT EXISTS seen(name TEXT PRIMARY KEY, t INTEGER)",
+  "CREATE TABLE IF NOT EXISTS ids(id TEXT PRIMARY KEY, name TEXT)",
   "CREATE TABLE IF NOT EXISTS limits(k TEXT PRIMARY KEY, n INTEGER, reset INTEGER)",
 ];
 const TYPES = /^(audio\/(webm|ogg|mp4)|image\/(jpeg|png|gif|webp)|video\/(mp4|webm))$/;
@@ -20,12 +21,19 @@ async function hash(pw, salt, pepper) {
   return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt + pepper), iterations: 10000 }, key, 256));
 }
 
+// sign-in id = email or phone (not verified); the chat shows a short nickname, never the email/phone
+const normId = (s) => {
+  s = String(s || "").trim().toLowerCase();
+  if (s.length <= 100 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s)) return s;
+  const d = s.replace(/[\s().-]/g, "");
+  return /^\+?\d{8,15}$/.test(d) ? d : null;
+};
+const nickOf = (id) => id.includes("@") ? (id.split("@")[0].replace(/[^\p{L}\p{N}_-]/gu, "").slice(0, 20) || "user") : "user" + id.slice(-4);
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url), path = url.pathname, now = Date.now();
     const db = (sql, ...a) => env.DB.prepare(sql).bind(...a);
-    const INVITE = env.INVITE || (await env.DB.prepare("SELECT v FROM config WHERE k=?").bind("INVITE").first().catch(() => null))?.v;
-    if (!INVITE) return json({ error: "INVITE secret is not set" }, 503);
     if (!ready) { await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s))); ready = true; }
     const limited = async (k, max, ms) => {
       const r = await db("INSERT INTO limits VALUES(?1,1,?2) ON CONFLICT(k) DO UPDATE SET n=CASE WHEN reset<?3 THEN 1 ELSE n+1 END, reset=CASE WHEN reset<?3 THEN ?2 ELSE reset END RETURNING n", k, now + ms, now).first();
@@ -37,20 +45,32 @@ export default {
 
     if (req.method === "POST" && (path === "/login" || path === "/register")) {
       const b = await req.json().catch(() => ({}));
-      const user = String(b.name || "").trim(), pw = String(b.password || "").slice(0, 200);
+      const pw = String(b.password || "").slice(0, 200), reg = path === "/register";
       const ip = req.headers.get("cf-connecting-ip") || "";
-      if (await limited("auth:" + ip, 30, 6e5) || await limited("user:" + user, 10, 6e5)) return json({ error: "សាកច្រើនពេក រង់ចាំ 10 នាទី" }, 429);
-      const u = await db("SELECT salt,hash FROM users WHERE name=?", user).first();
-      if (path === "/register") {
-        if (b.invite !== INVITE) return json({ error: "លេខកូដអញ្ជើញខុស" }, 403);
-        if (!/^[\p{L}\p{M}\p{N}_ -]{2,30}$/u.test(user) || pw.length < 8) return json({ error: "ឈ្មោះ 2-30 តួ, password យ៉ាងតិច 8 តួ" }, 400);
-        if (u) return json({ error: "ឈ្មោះនេះមានគេប្រើហើយ" }, 409);
+      if (await limited((reg ? "reg:" : "log:") + ip, reg ? 20 : 300, reg ? 36e5 : 6e5)) return json({ error: "ព្យាយាមច្រើនពេក សូមរង់ចាំបន្តិច" }, 429);
+      const id = normId(b.name);
+      if (!id) return json({ error: "ដាក់អ៊ីមែល ឬលេខទូរសព្ទឲ្យត្រឹមត្រូវ" }, 400);
+      const row = await db("SELECT name FROM ids WHERE id=?", id).first();
+      let user;
+      if (reg) {
+        if (pw.length < 6) return json({ error: "password យ៉ាងតិច 6 តួ" }, 400);
+        if (row) return json({ error: "គណនីនេះមានរួចហើយ សូមចុច ចូល" }, 409);
+        const base = nickOf(id);
+        user = base;
+        for (let i = 1; await db("SELECT 1 FROM users WHERE name=?", user).first(); ) user = base + ++i;
         const salt = random(16);
-        await db("INSERT INTO users VALUES(?,?,?)", user, salt, await hash(pw, salt, env.INVITE_PEPPER || "")).run();
-      } else if (!u || u.hash !== await hash(pw, u.salt, env.INVITE_PEPPER || "")) return json({ error: "ឈ្មោះ ឬ password ខុស" }, 401);
+        await env.DB.batch([
+          db("INSERT INTO users VALUES(?,?,?)", user, salt, await hash(pw, salt, env.INVITE_PEPPER || "")),
+          db("INSERT INTO ids VALUES(?,?)", id, user),
+        ]);
+      } else {
+        const u = row && await db("SELECT salt,hash FROM users WHERE name=?", row.name).first();
+        if (!u || u.hash !== await hash(pw, u.salt, env.INVITE_PEPPER || "")) return json({ error: "អ៊ីមែល/លេខទូរសព្ទ ឬ password ខុស" }, 401);
+        user = row.name;
+      }
       const t = random(24);
-      await db("INSERT INTO sessions VALUES(?,?,?)", t, user, now + 7 * 864e5).run();
-      return json({ name: user }, 200, { "Set-Cookie": `s=${t}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=604800` });
+      await db("INSERT INTO sessions VALUES(?,?,?)", t, user, now + 365 * 864e5).run();
+      return json({ name: user }, 200, { "Set-Cookie": `s=${t}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=31536000` });
     }
     if (!name) return json({}, 401);
 
