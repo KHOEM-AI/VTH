@@ -35,6 +35,13 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 #tray{position:fixed;left:8px;right:8px;bottom:70px;z-index:8;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:10px;border-radius:18px;background:#1b3047;box-shadow:0 6px 24px #000a}
 #tray button{display:flex;justify-content:center;padding:8px;border-radius:14px;background:none;color:#fff}#tray button:active{background:#22364a}
 #tray .st{width:44px;height:44px}
+#cam{position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column}
+#cam #view{flex:1;min-height:0;width:100%;max-height:none;object-fit:contain}#cam #view.front{transform:scaleX(-1)}
+#cambar{display:flex;justify-content:space-around;align-items:flex-start;padding:14px 6px 20px;background:#000}
+#cambar div{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:13px}
+#cambar button{width:58px;height:58px;padding:0;border-radius:50%;background:#22364a;color:#fff;display:flex;align-items:center;justify-content:center}
+#cambar #shot{background:#fff;color:#000}#cambar #film{background:#dc2626}
+#camtime{position:absolute;top:12px;left:0;right:0;text-align:center;font-size:16px;text-shadow:0 1px 3px #000}
 </style></head><body>
 <form id="auth" style="position:fixed;inset:0;background:#0b1620;padding:24px;display:none;flex-direction:column;gap:10px;justify-content:center;z-index:9">
 <h2>VTH Chat</h2><input id="u" placeholder="អ៊ីមែល ឬលេខទូរសព្ទ" autocomplete="username" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" style="flex:0"><input id="pw" type="password" placeholder="Password (6 តួ+)" autocomplete="current-password" style="flex:0">
@@ -46,6 +53,8 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 <footer><input id="text" placeholder="សរសេរសារ..."><button id="send" title="ផ្ញើ" aria-label="ផ្ញើ"></button><button id="feel" title="សញ្ញាអារម្មណ៍" aria-label="សញ្ញាអារម្មណ៍"></button><input id="pick" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" hidden><button id="clip" title="រូប ឬវីដេអូ" aria-label="រូប ឬវីដេអូ"></button><button id="rec" title="ថតសំឡេង" aria-label="ថតសំឡេង"></button></footer>
 <input id="face" type="file" accept="image/*" hidden>
 <div id="tray" hidden></div>
+<div id="cam" hidden><div id="camtime"></div><video id="view" autoplay playsinline muted></video>
+<div id="cambar"><div><button id="camclose" aria-label="បិទ"></button>បិទ</div><div><button id="gallery" aria-label="រើសពីទូរសព្ទ"></button>រើសរូប</div><div><button id="shot" aria-label="ថតរូប"></button>ថតរូប</div><div><button id="film" aria-label="ថតវីដេអូ"></button><span id="filmtext">វីដេអូ</span></div><div><button id="flip" aria-label="ប្ដូរកាមេរ៉ា"></button>ប្ដូរ</div></div></div>
 <script src="/stickers.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -61,10 +70,13 @@ const ICONS = {
   camera: "M3 7h4l2-3h6l2 3h4v13H3zM12 17a4 4 0 100-8 4 4 0 000 8",
   mic: "M9 6a3 3 0 016 0v5a3 3 0 01-6 0zM5 11a7 7 0 0014 0M12 18v4",
   stop: "M6 6h12v12H6z",
+  image: "M3 4h18v16H3zM8.500 11a1.500 1.500 0 100-3 1.500 1.500 0 000 3zM21 16l-5-5L5 20",
+  flip: "M4 9a8 8 0 0114-3l2 2M20 4v4h-4M20 15a8 8 0 01-14 3l-2-2M4 20v-4h4",
+  record: "M12 18a6 6 0 100-12 6 6 0 000 12z",
   smile: "M12 21a9 9 0 100-18 9 9 0 000 18zM8 14c2 3 6 3 8 0M9 9v1M15 9v1",
 };
 const icon = (n) => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICONS[n] + '"/></svg>';
-for (const [id, n] of [["out", "logout"], ["voice", "phone"], ["video", "video"], ["end", "close"], ["send", "send"], ["clip", "camera"], ["rec", "mic"], ["feel", "smile"]]) $(id).innerHTML = icon(n);
+for (const [id, n] of [["out", "logout"], ["voice", "phone"], ["video", "video"], ["end", "close"], ["send", "send"], ["clip", "camera"], ["rec", "mic"], ["feel", "smile"], ["camclose", "close"], ["gallery", "image"], ["shot", "camera"], ["film", "record"], ["flip", "flip"]]) $(id).innerHTML = icon(n);
 
 // one tray for both uses: send a feeling (target = null) or react to a message (target = its id)
 let target = null, reactions = {}, rv = -1;
@@ -174,6 +186,7 @@ async function poll() {
 poll();
 
 async function open(video) {
+  closeCamera();
   stream = await navigator.mediaDevices.getUserMedia({ audio: true, video });
   const iceServers = await (await fetch("/ice")).json();
   pc = new RTCPeerConnection({ iceServers });
@@ -221,7 +234,80 @@ $("video").onclick = () => call(true);
 $("end").onclick = () => { if (peer) signal({ bye: true }); hang(); };
 $("send").onclick = () => { const t = $("text").value.trim(); if (t) post("/send", { text: t }); $("text").value = ""; };
 $("text").onkeydown = (e) => { if (e.key === "Enter") $("send").click(); };
-$("clip").onclick = () => $("pick").click();
+// in-page camera: photo, short video, or a file from the phone
+const MAX_SECONDS = 15;
+let camStream, filming, facing = "environment";
+function stopCamera() {
+  camStream?.getTracks().forEach((t) => t.stop());
+  camStream = null;
+  $("view").srcObject = null;
+}
+async function startCamera() {
+  stopCamera();
+  const video = { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } };
+  // without microphone permission, photos still work and the video is silent
+  camStream = await navigator.mediaDevices.getUserMedia({ video, audio: true })
+    .catch(() => navigator.mediaDevices.getUserMedia({ video }));
+  if ($("cam").hidden) return stopCamera();
+  $("view").srcObject = camStream;
+  $("view").classList.toggle("front", facing === "user");
+}
+function closeCamera() {
+  if (filming) { filming.discard = true; filming.stop(); }
+  $("cam").hidden = true;
+  stopCamera();
+}
+$("clip").onclick = async () => {
+  if (pc) return alert("កំពុងខល សូមបិទការខលសិន");
+  if (rec) return alert("កំពុងថតសំឡេង សូមបញ្ឈប់សិន");
+  $("cam").hidden = false;
+  try { await startCamera(); }
+  catch { closeCamera(); alert("បើកកាមេរ៉ាមិនបាន សូមរើសរូបពីទូរសព្ទ"); $("pick").click(); }
+};
+$("camclose").onclick = closeCamera;
+$("gallery").onclick = () => { closeCamera(); $("pick").click(); };
+$("flip").onclick = async () => {
+  if (filming) return;
+  facing = facing === "user" ? "environment" : "user";
+  try { await startCamera(); } catch { closeCamera(); alert("ប្ដូរកាមេរ៉ាមិនបាន"); }
+};
+$("shot").onclick = () => {
+  const v = $("view"), c = document.createElement("canvas");
+  if (filming || !v.videoWidth) return;
+  c.width = v.videoWidth; c.height = v.videoHeight;
+  c.getContext("2d").drawImage(v, 0, 0);
+  c.toBlob((blob) => { closeCamera(); upload(blob); }, "image/jpeg", 0.8);
+};
+$("film").onclick = () => {
+  if (filming) return filming.stop();
+  if (!camStream) return;
+  const chunks = [], mine = new MediaRecorder(camStream, { videoBitsPerSecond: 300000, audioBitsPerSecond: 32000 });
+  let size = 0, seconds = 0;
+  const tick = setInterval(() => {
+    $("camtime").textContent = "● " + ++seconds + " / " + MAX_SECONDS + " វិនាទី";
+    if (seconds >= MAX_SECONDS && mine.state === "recording") mine.stop();
+  }, 1000);
+  mine.ondataavailable = (e) => {
+    chunks.push(e.data);
+    size += e.data.size;
+    if (size > 900 * 1024 && mine.state === "recording") mine.stop(); // stay under the 1 MB upload limit
+  };
+  mine.onstop = () => {
+    clearInterval(tick);
+    filming = null;
+    $("camtime").textContent = "";
+    $("filmtext").textContent = "វីដេអូ";
+    $("film").innerHTML = icon("record");
+    if (mine.discard) return;
+    closeCamera();
+    upload(new Blob(chunks, { type: chunks[0]?.type || "video/webm" }));
+  };
+  filming = mine;
+  mine.start(500);
+  $("camtime").textContent = "● 0 / " + MAX_SECONDS + " វិនាទី";
+  $("filmtext").textContent = "ផ្ញើ";
+  $("film").innerHTML = icon("stop");
+};
 $("myav").onclick = () => $("face").click();
 $("face").onchange = async () => {
   const f = $("face").files[0];
