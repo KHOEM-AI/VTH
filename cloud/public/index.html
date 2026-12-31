@@ -9,6 +9,8 @@ input{flex:1;min-width:0}input,button,select{font-size:16px;padding:8px;border-r
 video{width:48%;background:#000;max-height:30vh}audio{display:block;max-width:100%}
 #replybar{display:flex;gap:8px;align-items:center;padding:4px 12px;background:#17293a;font-size:13px}#replytext{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .quote{display:block;border-left:3px solid #f59e0b;padding-left:6px;margin-bottom:4px;opacity:.8}#log a{color:#fff;display:block}
+#chats{display:flex;gap:6px;overflow-x:auto;padding:6px 8px;flex:none;background:#12212f}#chats button{flex:none;background:#22364a;color:#fff;border-radius:18px;font-size:14px}#chats button.on{background:#3b82f6}
+#dmbar{display:flex;gap:6px;align-items:center;padding:4px 8px;font-size:13px}#dmname{flex:1}#dmbar button{background:#22364a;color:#fff;font-size:13px}
 #status{padding:4px 12px;font-size:13px;text-align:center;background:#17293a}
 [hidden],header:has(+ #call[hidden]) #end{display:none!important}
 header{gap:8px;background:#12212f}
@@ -62,6 +64,8 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 <header><div id="profile"><button id="myav" title="ប្ដូររូបរបស់ខ្ញុំ" aria-label="ប្ដូររូបរបស់ខ្ញុំ"></button><b id="me"></b><button id="out" title="ចាកចេញ" aria-label="ចាកចេញ"></button></div>
 <select id="who" aria-label="អ្នកដែលត្រូវខល"></select><button id="voice" title="ខល" aria-label="ខល"></button><button id="video" title="វីដេអូ" aria-label="វីដេអូ"></button><button id="end" title="បិទការខល" aria-label="បិទការខល"></button></header>
 <div id="call" hidden><video id="mine" autoplay playsinline muted></video><video id="theirs" autoplay playsinline></video><div id="callbar"><span id="callstate"></span><button id="mute" type="button"></button><button id="camoff" type="button"></button><button id="swap" type="button">ប្ដូរកាមេរ៉ា</button></div></div>
+<nav id="chats" aria-label="បញ្ជីសន្ទនា"></nav>
+<div id="dmbar" hidden><span id="dmname"></span><button id="block" type="button"></button><button id="report" type="button">រាយការណ៍</button></div>
 <div id="log"></div>
 <div id="status" hidden></div>
 <div id="replybar" hidden><span id="replytext"></span><button id="replyx" type="button" aria-label="បោះបង់ការឆ្លើយតប">✕</button></div>
@@ -113,7 +117,7 @@ for (const k of Object.keys(STICKERS)) {
   b.title = STICKERS[k][0]; b.dataset.k = k;
   b.onclick = async () => {
     $("tray").hidden = true;
-    const r = await (target === null ? post("/send", { sticker: k }) : post("/react", { id: target, r: k }));
+    const r = await (target === null ? post(to("/send", chatWith), { sticker: k }) : post("/react", { id: target, r: k }));
     if (!r.ok) alert((await r.json()).error || "ផ្ញើមិនបាន");
   };
   $("tray").append(b);
@@ -230,7 +234,7 @@ function add(m) {
   if (m.type === "application/octet-stream") {
     text.textContent = "";
     const a = document.createElement("a");
-    a.href = "/media/" + m.id; a.download = m.text; a.textContent = "📄 " + m.text;
+    a.href = "/media/" + m.id; a.download = m.text; a.textContent = "📄 " + m.text + " (" + Math.max(1, Math.round(m.size / 1024)) + " KB)";
     a.onclick = (e) => e.stopPropagation();
     p.append(a);
   } else if (m.type && m.type !== "sticker") {
@@ -257,11 +261,67 @@ function add(m) {
   $("log").scrollTop = $("log").scrollHeight;
 }
 
-let since = 0, dv = -1;
-async function poll() {
+let since = 0, dv = -1, chatWith = "", blocked = [], timer, polling = false, chatsKey = "";
+const to = (path, who) => who ? path + "?with=" + encodeURIComponent(who) : path;
+function seen(save) {
   try {
-    const r = await fetch("/poll?after=" + since + "&rv=" + rv + "&dv=" + dv);
-    if (r.status === 401) { $("auth").style.display = "flex"; return setTimeout(poll, 2000); }
+    if (save) localStorage.setItem("vth-seen-" + me, JSON.stringify(save));
+    return JSON.parse(localStorage.getItem("vth-seen-" + me) || "{}");
+  } catch { return {}; }
+}
+function openChat(who) {
+  if (who === chatWith) return;
+  chatWith = who;
+  since = 0; rv = -1; dv = -1; reactions = {};
+  $("log").replaceChildren();
+  $("text").value = "";
+  setReply(0);
+  $("tray").hidden = true;
+  $("dmbar").hidden = true;
+  chatsKey = "";
+  if ([...$("who").options].some((o) => o.value === who && who)) $("who").value = who;
+  if (!polling) { clearTimeout(timer); poll(); }
+}
+function showChats(d) {
+  const read = seen();
+  if (chatWith && d.convs[chatWith]) { read[chatWith] = d.convs[chatWith]; seen(read); }
+  const names = [...d.users].sort((a, b) => (d.convs[b] || 0) - (d.convs[a] || 0));
+  const labels = [["", "បន្ទប់រួម"], ...names.map((n) => [n, (d.online.includes(n) ? "🟢 " : "") + n + ((d.convs[n] || 0) > (read[n] || 0) ? " •ថ្មី" : "")])];
+  const key = JSON.stringify([labels, chatWith]);
+  if (key === chatsKey) return;
+  chatsKey = key;
+  $("chats").replaceChildren(...labels.map(([n, label]) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = label; b.dataset.user = n;
+    b.className = n === chatWith ? "on" : "";
+    b.onclick = () => openChat(n);
+    return b;
+  }));
+}
+function showDm() {
+  $("dmbar").hidden = !chatWith;
+  $("dmname").textContent = "🔒 ឆាតឯកជន៖ " + chatWith;
+  $("block").textContent = blocked.includes(chatWith) ? "ឈប់ Block" : "Block";
+}
+$("block").onclick = async () => {
+  const user = chatWith, on = !blocked.includes(user);
+  if (on && !confirm("Block " + user + "? គាត់ផ្ញើសារ ឬខលមកអ្នកមិនបានទេ")) return;
+  const r = await post("/block", { user, on });
+  if (!r.ok) return alert("មិនបាន");
+  blocked = on ? [...blocked, user] : blocked.filter((n) => n !== user);
+  showDm();
+};
+$("report").onclick = async () => {
+  if (!confirm("រាយការណ៍ " + chatWith + " ទៅម្ចាស់កម្មវិធី?")) return;
+  alert((await post("/report", { user: chatWith })).ok ? "បានរាយការណ៍" : "មិនបាន");
+};
+async function poll() {
+  polling = true;
+  const at = chatWith;
+  let switched = false;
+  try {
+    const r = await fetch("/poll?after=" + since + "&rv=" + rv + "&dv=" + dv + (at ? "&with=" + encodeURIComponent(at) : ""));
+    if (r.status === 401) { $("auth").style.display = "flex"; polling = false; timer = setTimeout(poll, 2000); return; }
     if (!r.ok) throw new Error(r.status);
     $("auth").style.display = "none";
     const d = await r.json();
@@ -269,17 +329,24 @@ async function poll() {
     me = d.name; $("me").textContent = me;
     avatars = d.avatars || {};
     if (newMe || changed) { showMe(); document.querySelectorAll("#log .av").forEach(paint); }
-    rv = d.rv;
-    dv = d.dv;
-    if (d.ids) {
-      const alive = new Set(d.ids.map(String));
-      document.querySelectorAll("#log .row").forEach((row) => { if (!alive.has(row.dataset.id)) row.remove(); });
-      document.querySelectorAll("#log .quote").forEach((q) => { if (!alive.has(q.dataset.id)) q.textContent = "↩ សារត្រូវបានលុប"; });
-      if (replyTo && !alive.has(String(replyTo))) setReply(0);
+    // signals below are always handled; messages only if the person is still in the same conversation
+    switched = at !== chatWith;
+    if (!switched) {
+      rv = d.rv;
+      dv = d.dv;
+      if (d.ids) {
+        const alive = new Set(d.ids.map(String));
+        document.querySelectorAll("#log .row").forEach((row) => { if (!alive.has(row.dataset.id)) row.remove(); });
+        document.querySelectorAll("#log .quote").forEach((q) => { if (!alive.has(q.dataset.id)) q.textContent = "↩ សារត្រូវបានលុប"; });
+        if (replyTo && !alive.has(String(replyTo))) setReply(0);
+      }
+      if (d.reactions) reactions = d.reactions;
+      d.messages.forEach((m) => { since = m.id; add(m); });
+      if (d.reactions) document.querySelectorAll("#log .row").forEach(showReactions);
+      blocked = d.blocked;
+      showChats(d);
+      showDm();
     }
-    if (d.reactions) reactions = d.reactions;
-    d.messages.forEach((m) => { since = m.id; add(m); });
-    if (d.reactions) document.querySelectorAll("#log .row").forEach(showReactions);
     const names = d.online.filter((n) => n !== me);
     if (!$("who").options.length || names.join() !== [...$("who").options].map((o) => o.value).filter(Boolean).join()) {
       const old = $("who").value;
@@ -288,7 +355,8 @@ async function poll() {
     }
     d.signals.forEach((m) => { queue = queue.then(() => onSignal(m)).catch((err) => { alert(err.message); hang(); }); });
   } catch { $("me").textContent = "⚠️ ដាច់ការតភ្ជាប់"; }
-  setTimeout(poll, pc ? 1500 : document.hidden ? 15000 : 3000);
+  polling = false;
+  timer = setTimeout(poll, switched || at !== chatWith ? 0 : pc ? 1500 : document.hidden ? 15000 : 3000);
 }
 poll();
 
@@ -382,12 +450,12 @@ $("send").onclick = async () => {
   const t = $("text").value.trim();
   if (!t) return;
   $("text").value = "";
-  const reply = replyTo, label = $("replytext").textContent;
+  const reply = replyTo, label = $("replytext").textContent, who = chatWith;
   setReply(0);
-  const r = await post("/send", { text: t, reply }).catch(() => null);
+  const r = await post(to("/send", who), { text: t, reply }).catch(() => null);
   if (r?.ok) return;
-  if (!replyTo) setReply(reply, label);
-  if (!$("text").value) $("text").value = t; // give the message back so it is not lost
+  if (who === chatWith && !replyTo) setReply(reply, label);
+  if (who === chatWith && !$("text").value) $("text").value = t; // give the message back so it is not lost
   alert((await r?.json().catch(() => null))?.error || "ផ្ញើមិនបាន សូមពិនិត្យអ៊ីនធឺណិត");
 };
 $("text").onkeydown = (e) => { if (e.key === "Enter") $("send").click(); };
@@ -479,15 +547,26 @@ $("face").onchange = async () => {
     if (!r.ok) alert((await r.json()).error || "ដាក់រូបមិនបាន");
   } catch { alert("បើករូបនេះមិនបាន"); }
 };
-async function upload(blob) {
+async function upload(blob, who = chatWith) {
   if (blob.size > 1024 * 1024) return alert("ឯកសារធំពេក (អតិបរមា 1 MB)");
+  const label = "កំពុងផ្ញើ" + (who ? "ទៅ " + who : "ទៅបន្ទប់រួម");
   $("status").hidden = false;
-  $("status").textContent = "កំពុងផ្ញើឯកសារ...";
-  const r = await fetch("/upload", { method: "POST", headers: { "Content-Type": blob.type.split(";")[0] || "application/octet-stream", "X-Name": encodeURIComponent((blob.name || "file").toWellFormed?.() || "file") }, body: blob }).catch(() => null);
+  $("status").textContent = label + "...";
+  // XMLHttpRequest, because fetch cannot report upload progress
+  const x = await new Promise((done) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", to("/upload", who));
+    x.setRequestHeader("Content-Type", blob.type.split(";")[0] || "application/octet-stream");
+    x.setRequestHeader("X-Name", encodeURIComponent((blob.name || "file").toWellFormed?.() || "file"));
+    x.upload.onprogress = (e) => { if (e.lengthComputable) $("status").textContent = label + " " + Math.round(100 * e.loaded / e.total) + "%"; };
+    x.onloadend = () => done(x);
+    x.send(blob);
+  });
   $("status").hidden = true;
-  if (r?.ok) return;
-  const error = (await r?.json().catch(() => null))?.error || "ផ្ញើមិនបាន";
-  if (confirm(error + "\nព្យាយាមម្ដងទៀត?")) return upload(blob);
+  if (x.status === 200) return;
+  let error = "ផ្ញើមិនបាន";
+  try { error = JSON.parse(x.responseText).error || error; } catch {}
+  if (confirm(error + "\nព្យាយាមម្ដងទៀត?")) return upload(blob, who);
 }
 // photo editor: every photo gets a preview with styles before it is sent (GIF and video are sent as they are)
 let editSource, editStyle;
@@ -647,10 +726,11 @@ $("rec").onclick = async () => {
   try {
     const s = await navigator.mediaDevices.getUserMedia({ audio: true });
     const chunks = [];
+    const who = chatWith;
     rec = new MediaRecorder(s, { audioBitsPerSecond: 32000 });
     rec.ondataavailable = (e) => chunks.push(e.data);
     rec.onstop = () => {
-      upload(new Blob(chunks, { type: chunks[0]?.type || "audio/webm" }));
+      upload(new Blob(chunks, { type: chunks[0]?.type || "audio/webm" }), who);
       s.getTracks().forEach((t) => t.stop());
       rec = null;
       $("rec").innerHTML = icon("mic");

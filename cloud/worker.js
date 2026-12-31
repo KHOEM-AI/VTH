@@ -10,6 +10,10 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS reacts(msg INTEGER, name TEXT, r TEXT, PRIMARY KEY(msg, name))",
   "CREATE TABLE IF NOT EXISTS version(k TEXT PRIMARY KEY, v INTEGER)",
   "CREATE TABLE IF NOT EXISTS replies(msg INTEGER PRIMARY KEY, target INTEGER)",
+  // private messages: a msgs row listed here belongs to two people; all others are the shared room
+  "CREATE TABLE IF NOT EXISTS dm(msg INTEGER PRIMARY KEY, conv TEXT)",
+  "CREATE TABLE IF NOT EXISTS blocks(name TEXT, target TEXT, PRIMARY KEY(name, target))",
+  "CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, target TEXT, t INTEGER)",
 ];
 // keys of the drawings in public/stickers.js
 const STICKERS = ["like", "dislike", "heart", "hearts", "broken", "love", "smitten", "kiss", "ok", "clap", "handshake", "couple"];
@@ -17,6 +21,11 @@ const TYPES = /^(audio\/(webm|ogg|mp4|mpeg)|image\/(jpeg|png|gif|webp)|video\/(m
 const FILE = "application/octet-stream";
 const MAX_FILE = 1024 * 1024, KEEP = 300;
 let ready = false;
+
+// message ids of one conversation; "" is the shared room
+const IN_CONV = "SELECT m.id FROM msgs m LEFT JOIN dm d ON d.msg=m.id WHERE COALESCE(d.conv,'')=?";
+// built from the signed-in name on the server, so nobody can ask for someone else's conversation
+const convOf = (a, b) => b ? [a, b].sort().join("\n") : "";
 
 const json = (body, status = 200, headers = {}) => Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -90,12 +99,21 @@ export default {
       return json({ name: user }, 200, { "Set-Cookie": `s=${t}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=31536000` });
     }
     if (!name) return json({}, 401);
+    const hidden = async (id) => {
+      const d = await db("SELECT conv FROM dm WHERE msg=?", id).first();
+      return !!d && !d.conv.split("\n").includes(name);
+    };
+    const isUser = async (u) => u !== name && !!await db("SELECT 1 FROM users WHERE name=?", u).first();
+    const blocked = async (u) => !!await db("SELECT 1 FROM blocks WHERE (name=?1 AND target=?2) OR (name=?2 AND target=?1)", name, u).first();
 
     if (path === "/poll") {
       await db("INSERT INTO seen VALUES(?1,?2) ON CONFLICT(name) DO UPDATE SET t=?2 WHERE t<?3", name, now, now - 20000).run();
       const after = Number(url.searchParams.get("after")) || 0;
+      const other = url.searchParams.get("with") || "";
+      if (other && !await isUser(other)) return json({}, 400);
+      const conv = convOf(name, other);
       const [messages, signals, online, avatars] = await env.DB.batch([
-        db("SELECT m.id, m.sender AS \"from\", m.text, m.type, o.id AS reply, o.sender AS rfrom, substr(o.text,1,80) AS rtext FROM msgs m LEFT JOIN replies r ON r.msg=m.id LEFT JOIN msgs o ON o.id=r.target WHERE m.id>? ORDER BY m.id", after),
+        db("SELECT m.id, m.sender AS \"from\", m.text, m.type, length(m.data) AS size, o.id AS reply, o.sender AS rfrom, substr(o.text,1,80) AS rtext FROM msgs m LEFT JOIN replies r ON r.msg=m.id LEFT JOIN msgs o ON o.id=r.target LEFT JOIN dm d ON d.msg=m.id WHERE m.id>? AND COALESCE(d.conv,'')=? ORDER BY m.id", after, conv),
         db("DELETE FROM signals WHERE dest=? RETURNING id, sender, data", name),
         db("SELECT name FROM seen WHERE t>?", now - 45000),
         db("SELECT name, v FROM avatars"),
@@ -105,13 +123,20 @@ export default {
       let reactions;
       if (rv !== Number(url.searchParams.get("rv") ?? -1)) {
         reactions = {};
-        for (const x of (await db("SELECT msg, name, r FROM reacts").all()).results) (reactions[x.msg] ||= {})[x.name] = x.r;
+        for (const x of (await db("SELECT msg, name, r FROM reacts WHERE msg IN (" + IN_CONV + ")", conv).all()).results) (reactions[x.msg] ||= {})[x.name] = x.r;
       }
       // ids still on the server, sent only after a delete, so other phones drop the message too
       const dv = (await db("SELECT v FROM version WHERE k='dels'").first())?.v || 0;
       let ids;
-      if (dv !== Number(url.searchParams.get("dv") ?? -1)) ids = (await db("SELECT id FROM msgs").all()).results.map((x) => x.id);
+      if (dv !== Number(url.searchParams.get("dv") ?? -1)) ids = (await db(IN_CONV, conv).all()).results.map((x) => x.id);
+      const [users, convs, mine] = await env.DB.batch([
+        db("SELECT name FROM users WHERE name<>? ORDER BY name", name),
+        db("SELECT conv, MAX(msg) AS last FROM dm WHERE instr(char(10)||conv||char(10), char(10)||?||char(10))>0 GROUP BY conv", name),
+        db("SELECT target FROM blocks WHERE name=?", name),
+      ]);
       return json({
+        with: other, users: users.results.map((u) => u.name), blocked: mine.results.map((b) => b.target),
+        convs: Object.fromEntries(convs.results.map((c) => [c.conv.split("\n").find((n) => n !== name), c.last])),
         dv, ids, rv, reactions, name, messages: messages.results, online: online.results.map((r) => r.name),
         avatars: Object.fromEntries(avatars.results.map((a) => [a.name, a.v])),
         signals: signals.results.sort((a, b) => a.id - b.id).map((s) => ({ from: s.sender, data: JSON.parse(s.data) })),
@@ -120,8 +145,8 @@ export default {
     const media = /^\/media\/(\d+)$/.exec(path);
     if (media) {
       const m = await db("SELECT type,text,data FROM msgs WHERE id=?", Number(media[1])).first();
-      if (!m?.type) return json({}, 404);
-      const headers = { "Content-Type": m.type, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400" };
+      if (!m?.type || await hidden(Number(media[1]))) return json({}, 404);
+      const headers = { "Content-Type": m.type, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-cache" };
       // documents are only ever downloaded, never opened as a page of this site
       if (m.type === FILE) headers["Content-Disposition"] = "attachment; filename*=UTF-8''" + encodeURIComponent(m.text).replace(/['()*]/g, "_");
       return new Response(new Uint8Array(m.data), { headers });
@@ -153,6 +178,7 @@ export default {
       let b;
       try { b = JSON.parse(raw); } catch { return json({}, 400); }
       if (!b?.data) return json({}, 400);
+      if (await blocked(String(b.to))) return json({}, 403);
       await db("INSERT INTO signals(dest,sender,data) SELECT name,?,? FROM users WHERE name=?", name, JSON.stringify(b.data), String(b.to)).run();
       return json({});
     }
@@ -164,8 +190,19 @@ export default {
         db("DELETE FROM msgs WHERE id=?", id),
         db("DELETE FROM reacts WHERE msg=?", id),
         db("DELETE FROM replies WHERE msg=?", id),
+        db("DELETE FROM dm WHERE msg=?", id),
         db("INSERT INTO version VALUES('dels',1) ON CONFLICT(k) DO UPDATE SET v=v+1"),
       ]);
+      return json({});
+    }
+    if (path === "/block" || path === "/report") {
+      const b = await req.json().catch(() => ({}));
+      const other = String(b.user || "");
+      if (!await isUser(other)) return json({}, 400);
+      if (await limited("block:" + name, 20, 6e4)) return json({ error: "ចុចញឹកពេក" }, 429);
+      if (path === "/report") await db("INSERT INTO reports(name,target,t) VALUES(?,?,?)", name, other, now).run();
+      else if (b.on) await db("INSERT OR IGNORE INTO blocks VALUES(?,?)", name, other).run();
+      else await db("DELETE FROM blocks WHERE name=? AND target=?", name, other).run();
       return json({});
     }
     if (path === "/react") {
@@ -173,7 +210,7 @@ export default {
       if (!STICKERS.includes(b.r)) return json({}, 400);
       if (await limited("react:" + name, 60, 6e4)) return json({ error: "ចុចញឹកពេក" }, 429);
       const id = Number(b.id) || 0;
-      if (!await db("SELECT 1 FROM msgs WHERE id=?", id).first()) return json({}, 404);
+      if (!await db("SELECT 1 FROM msgs WHERE id=?", id).first() || await hidden(id)) return json({}, 404);
       const old = await db("SELECT r FROM reacts WHERE msg=? AND name=?", id, name).first();
       await env.DB.batch([
         // the same choice again takes the reaction back
@@ -186,6 +223,10 @@ export default {
     if (path === "/send" || path === "/upload") {
       if (await limited("send:" + name, 30, 6e4)) return json({ error: "ផ្ញើញឹកពេក" }, 429);
       let text = "", type = null, data = null, reply = 0;
+      const other = url.searchParams.get("with") || "";
+      if (other && !await isUser(other)) return json({ error: "រកអ្នកទទួលមិនឃើញ" }, 400);
+      if (other && await blocked(other)) return json({ error: "មិនអាចផ្ញើបាន (បាន Block)" }, 403);
+      const conv = convOf(name, other);
       if (path === "/upload") {
         type = (req.headers.get("content-type") || "").split(";")[0];
         if (!TYPES.test(type) && type !== FILE) type = FILE;
@@ -208,10 +249,11 @@ export default {
       if (!text && !data) return json({ error: "សារទទេ" }, 400);
       await env.DB.batch([
         db("INSERT INTO msgs(sender,text,type,data) VALUES(?,?,?,?)", name, text, type, data),
-        ...(reply ? [db("INSERT INTO replies SELECT last_insert_rowid(), id FROM msgs WHERE id=?", reply)] : []),
-        db("DELETE FROM msgs WHERE id <= (SELECT MAX(id) FROM msgs) - ?", KEEP),
-        db("DELETE FROM reacts WHERE msg <= (SELECT MAX(id) FROM msgs) - ?", KEEP),
-        db("DELETE FROM replies WHERE msg <= (SELECT MAX(id) FROM msgs) - ?", KEEP),
+        ...(conv ? [db("INSERT INTO dm VALUES(last_insert_rowid(),?)", conv)] : []),
+        ...(reply ? [db("INSERT INTO replies SELECT last_insert_rowid(), id FROM (" + IN_CONV + ") WHERE id=?", conv, reply)] : []),
+        // each conversation keeps its own last messages, so a busy room never pushes out private history
+        db("DELETE FROM msgs WHERE id IN (" + IN_CONV + " ORDER BY m.id DESC LIMIT -1 OFFSET ?)", conv, KEEP),
+        ...["dm", "reacts", "replies"].map((t) => db("DELETE FROM " + t + " WHERE msg NOT IN (SELECT id FROM msgs)")),
       ]);
       return json({});
     }
