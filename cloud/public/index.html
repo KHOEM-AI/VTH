@@ -261,7 +261,7 @@ function add(m) {
   $("log").scrollTop = $("log").scrollHeight;
 }
 
-let since = 0, dv = -1, chatWith = "", blocked = [], timer, polling = false, chatsKey = "";
+let since = 0, dv = -1, chatWith = "", blocked = [], timer, polling = false, chatsKey = "", turn = 0;
 const to = (path, who) => who ? path + "?with=" + encodeURIComponent(who) : path;
 function seen(save) {
   try {
@@ -272,6 +272,7 @@ function seen(save) {
 function openChat(who) {
   if (who === chatWith) return;
   chatWith = who;
+  turn++;
   since = 0; rv = -1; dv = -1; reactions = {};
   $("log").replaceChildren();
   $("text").value = "";
@@ -317,11 +318,11 @@ $("report").onclick = async () => {
 };
 async function poll() {
   polling = true;
-  const at = chatWith;
+  const at = chatWith, started = turn;
   let switched = false;
   try {
     const r = await fetch("/poll?after=" + since + "&rv=" + rv + "&dv=" + dv + (at ? "&with=" + encodeURIComponent(at) : ""));
-    if (r.status === 401) { $("auth").style.display = "flex"; polling = false; timer = setTimeout(poll, 2000); return; }
+    if (r.status === 401) { if (me) return location.reload(); $("auth").style.display = "flex"; polling = false; timer = setTimeout(poll, 2000); return; }
     if (!r.ok) throw new Error(r.status);
     $("auth").style.display = "none";
     const d = await r.json();
@@ -330,7 +331,7 @@ async function poll() {
     avatars = d.avatars || {};
     if (newMe || changed) { showMe(); document.querySelectorAll("#log .av").forEach(paint); }
     // signals below are always handled; messages only if the person is still in the same conversation
-    switched = at !== chatWith;
+    switched = started !== turn;
     if (!switched) {
       rv = d.rv;
       dv = d.dv;
@@ -356,7 +357,7 @@ async function poll() {
     d.signals.forEach((m) => { queue = queue.then(() => onSignal(m)).catch((err) => { alert(err.message); hang(); }); });
   } catch { $("me").textContent = "⚠️ ដាច់ការតភ្ជាប់"; }
   polling = false;
-  timer = setTimeout(poll, switched || at !== chatWith ? 0 : pc ? 1500 : document.hidden ? 15000 : 3000);
+  timer = setTimeout(poll, started !== turn ? 0 : pc ? 1500 : document.hidden ? 15000 : 3000);
 }
 poll();
 
@@ -507,7 +508,7 @@ $("shot").onclick = () => {
 $("film").onclick = () => {
   if (filming) return filming.stop();
   if (!camStream) return;
-  const chunks = [], mine = new MediaRecorder(camStream, { videoBitsPerSecond: 300000, audioBitsPerSecond: 32000 });
+  const who = chatWith, chunks = [], mine = new MediaRecorder(camStream, { videoBitsPerSecond: 300000, audioBitsPerSecond: 32000 });
   let size = 0, seconds = 0;
   const tick = setInterval(() => {
     $("camtime").textContent = "● " + ++seconds + " / " + MAX_SECONDS + " វិនាទី";
@@ -526,7 +527,7 @@ $("film").onclick = () => {
     $("film").innerHTML = icon("record");
     if (mine.discard) return;
     closeCamera();
-    upload(new Blob(chunks, { type: chunks[0]?.type || "video/webm" }));
+    upload(new Blob(chunks, { type: chunks[0]?.type || "video/webm" }), who);
   };
   filming = mine;
   mine.start(500);
@@ -569,7 +570,7 @@ async function upload(blob, who = chatWith) {
   if (confirm(error + "\nព្យាយាមម្ដងទៀត?")) return upload(blob, who);
 }
 // photo editor: every photo gets a preview with styles before it is sent (GIF and video are sent as they are)
-let editSource, editStyle;
+let editSource, editStyle, editWho = "";
 function canvas(w, h) {
   const c = document.createElement("canvas");
   c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
@@ -677,7 +678,8 @@ function showStyle(key) {
   view.getContext("2d").drawImage(out, 0, 0);
   for (const b of $("styles").children) b.classList.toggle("on", b.dataset.k === key);
 }
-function openEditor(source) {
+function openEditor(source, who = chatWith) {
+  editWho = who;
   editSource = scaled(source, 1280);
   const thumb = scaled(editSource, 160);
   $("styles").replaceChildren(...Object.keys(STYLES).map((key) => {
@@ -697,21 +699,22 @@ function closeEditor() {
 $("editcancel").onclick = closeEditor;
 $("editsend").onclick = async () => {
   if (!editSource) return;
-  const out = render(editSource, editStyle);
+  const out = render(editSource, editStyle), who = editWho;
   closeEditor();
   let blob;
   for (const quality of [0.85, 0.7, 0.55, 0.4]) {
     blob = await new Promise((ok) => out.toBlob(ok, "image/jpeg", quality));
     if (blob.size <= 1024 * 1024) break;
   }
-  await upload(blob);
+  await upload(blob, who);
 };
 $("pick").onchange = async () => {
   const f = $("pick").files[0];
   $("pick").value = "";
   if (!f) return;
-  if (!f.type.startsWith("image/") || f.type === "image/gif") return upload(f);
-  try { openEditor(await createImageBitmap(f)); }
+  const who = chatWith;
+  if (!f.type.startsWith("image/") || f.type === "image/gif") return upload(f, who);
+  try { openEditor(await createImageBitmap(f), who); }
   catch { alert("បើករូបនេះមិនបាន"); }
 };
 $("attach").onclick = () => $("docpick").click();

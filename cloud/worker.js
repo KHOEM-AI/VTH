@@ -211,6 +211,8 @@ export default {
       if (await limited("react:" + name, 60, 6e4)) return json({ error: "ចុចញឹកពេក" }, 429);
       const id = Number(b.id) || 0;
       if (!await db("SELECT 1 FROM msgs WHERE id=?", id).first() || await hidden(id)) return json({}, 404);
+      const conv = (await db("SELECT conv FROM dm WHERE msg=?", id).first())?.conv;
+      if (conv && await blocked(conv.split("\n").find((n) => n !== name))) return json({ error: "មិនអាចធ្វើបាន (បាន Block)" }, 403);
       const old = await db("SELECT r FROM reacts WHERE msg=? AND name=?", id, name).first();
       await env.DB.batch([
         // the same choice again takes the reaction back
