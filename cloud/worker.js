@@ -105,8 +105,12 @@ export default {
         reactions = {};
         for (const x of (await db("SELECT msg, name, r FROM reacts").all()).results) (reactions[x.msg] ||= {})[x.name] = x.r;
       }
+      // ids still on the server, sent only after a delete, so other phones drop the message too
+      const dv = (await db("SELECT v FROM version WHERE k='dels'").first())?.v || 0;
+      let ids;
+      if (dv !== Number(url.searchParams.get("dv") ?? -1)) ids = (await db("SELECT id FROM msgs").all()).results.map((x) => x.id);
       return json({
-        rv, reactions, name, messages: messages.results, online: online.results.map((r) => r.name),
+        dv, ids, rv, reactions, name, messages: messages.results, online: online.results.map((r) => r.name),
         avatars: Object.fromEntries(avatars.results.map((a) => [a.name, a.v])),
         signals: signals.results.sort((a, b) => a.id - b.id).map((s) => ({ from: s.sender, data: JSON.parse(s.data) })),
       });
@@ -145,6 +149,17 @@ export default {
       try { b = JSON.parse(raw); } catch { return json({}, 400); }
       if (!b?.data) return json({}, 400);
       await db("INSERT INTO signals(dest,sender,data) SELECT name,?,? FROM users WHERE name=?", name, JSON.stringify(b.data), String(b.to)).run();
+      return json({});
+    }
+    if (path === "/delete") {
+      const b = await req.json().catch(() => ({}));
+      const id = Number(b.id) || 0;
+      if (!await db("SELECT 1 FROM msgs WHERE id=? AND sender=?", id, name).first()) return json({ error: "លុបបានតែសាររបស់ខ្លួន" }, 403);
+      await env.DB.batch([
+        db("DELETE FROM msgs WHERE id=?", id),
+        db("DELETE FROM reacts WHERE msg=?", id),
+        db("INSERT INTO version VALUES('dels',1) ON CONFLICT(k) DO UPDATE SET v=v+1"),
+      ]);
       return json({});
     }
     if (path === "/react") {

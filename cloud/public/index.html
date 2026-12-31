@@ -7,6 +7,7 @@ header,footer,#call{padding:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:
 #log{flex:1;overflow:auto;padding:8px}#log p{background:#17293a;padding:8px;border-radius:8px;margin:6px 0;overflow-wrap:anywhere}
 input{flex:1;min-width:0}input,button,select{font-size:16px;padding:8px;border-radius:8px;border:0}
 video{width:48%;background:#000;max-height:30vh}audio{display:block;max-width:100%}
+#status{padding:4px 12px;font-size:13px;text-align:center;background:#17293a}
 [hidden],header:has(+ #call[hidden]) #end{display:none!important}
 header{gap:8px;background:#12212f}
 #profile{display:flex;align-items:center;gap:10px;flex-basis:100%;min-width:0}
@@ -26,7 +27,7 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 #log .mine p{background:#1d4ed8;border-radius:16px 16px 4px 16px}
 #log p b{display:block;font-size:13px;opacity:.7}#log .mine p b{display:none}
 #log p span{white-space:pre-wrap}#log p img,#log p video{display:block;width:auto;max-width:100%;max-height:60vh;border-radius:10px;margin-top:4px}
-#call{justify-content:center}#call video{border-radius:12px;aspect-ratio:3/4;object-fit:cover}
+#call{justify-content:center}#callbar{flex-basis:100%;display:flex;gap:8px;justify-content:center;align-items:center}#callbar button{background:#22364a;color:#fff}#call video{border-radius:12px;aspect-ratio:3/4;object-fit:cover}
 #log p{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}#log p img{-webkit-user-drag:none}
 .st{width:34px;height:34px;stroke-width:2.2}
 #log p .feelbtn{width:auto;height:34px;margin-top:6px;padding:0 14px;border-radius:17px;background:#0b1620aa;color:#fff;display:flex;align-items:center;gap:6px;font-size:13px}
@@ -37,6 +38,7 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 #tray{position:fixed;left:8px;right:8px;bottom:70px;z-index:8;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:10px;border-radius:18px;background:#1b3047;box-shadow:0 6px 24px #000a}
 #tray button{display:flex;justify-content:center;padding:8px;border-radius:14px;background:none;color:#fff}#tray button:active{background:#22364a}
 #tray .st{width:44px;height:44px}
+#tray .act{grid-column:span 2;background:#22364a;font-size:15px}
 #cam{position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column}
 #cam #view{flex:1;min-height:0;width:100%;max-height:none;object-fit:contain}#cam #view.front{transform:scaleX(-1)}
 #cambar{display:flex;justify-content:space-around;align-items:flex-start;padding:14px 6px 20px;background:#000}
@@ -57,8 +59,9 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 <button>ចូល</button><button type="button" id="reg">ចុះឈ្មោះ</button></form>
 <header><div id="profile"><button id="myav" title="ប្ដូររូបរបស់ខ្ញុំ" aria-label="ប្ដូររូបរបស់ខ្ញុំ"></button><b id="me"></b><button id="out" title="ចាកចេញ" aria-label="ចាកចេញ"></button></div>
 <select id="who" aria-label="អ្នកដែលត្រូវខល"></select><button id="voice" title="ខល" aria-label="ខល"></button><button id="video" title="វីដេអូ" aria-label="វីដេអូ"></button><button id="end" title="បិទការខល" aria-label="បិទការខល"></button></header>
-<div id="call" hidden><video id="mine" autoplay playsinline muted></video><video id="theirs" autoplay playsinline></video></div>
+<div id="call" hidden><video id="mine" autoplay playsinline muted></video><video id="theirs" autoplay playsinline></video><div id="callbar"><span id="callstate"></span><button id="mute" type="button"></button><button id="camoff" type="button"></button></div></div>
 <div id="log"></div>
+<div id="status" hidden></div>
 <footer><input id="text" placeholder="សរសេរសារ..."><button id="send" title="ផ្ញើ" aria-label="ផ្ញើ"></button><button id="feel" title="សញ្ញាអារម្មណ៍" aria-label="សញ្ញាអារម្មណ៍"></button><input id="pick" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" hidden><button id="clip" title="រូប ឬវីដេអូ" aria-label="រូប ឬវីដេអូ"></button><button id="rec" title="ថតសំឡេង" aria-label="ថតសំឡេង"></button></footer>
 <input id="face" type="file" accept="image/*" hidden>
 <div id="tray" hidden></div>
@@ -93,6 +96,9 @@ for (const [id, n] of [["out", "logout"], ["voice", "phone"], ["video", "video"]
 let target = null, reactions = {}, rv = -1;
 function tray(id) {
   target = id;
+  const row = id === null ? null : document.querySelector('#log .row[data-id="' + id + '"]');
+  $("copy").hidden = !row?.dataset.text;
+  $("del").hidden = !row?.classList.contains("mine");
   $("tray").hidden = false;
 }
 for (const k of Object.keys(STICKERS)) {
@@ -106,6 +112,24 @@ for (const k of Object.keys(STICKERS)) {
   };
   $("tray").append(b);
 }
+for (const [id, label] of [["copy", "ចម្លងអក្សរ"], ["del", "លុបសារ"]]) {
+  const b = document.createElement("button");
+  b.id = id; b.type = "button"; b.className = "act"; b.textContent = label;
+  $("tray").append(b);
+}
+$("copy").onclick = async () => {
+  $("tray").hidden = true;
+  const text = document.querySelector('#log .row[data-id="' + target + '"]')?.dataset.text;
+  try { await navigator.clipboard.writeText(text); } catch { alert("ចម្លងមិនបាន"); }
+};
+$("del").onclick = async () => {
+  $("tray").hidden = true;
+  const id = target;
+  if (!confirm("លុបសារនេះសម្រាប់គ្រប់គ្នា?")) return;
+  const r = await post("/delete", { id });
+  if (!r.ok) return alert((await r.json()).error || "លុបមិនបាន");
+  document.querySelector('#log .row[data-id="' + id + '"]')?.remove();
+};
 $("feel").onclick = () => { if ($("tray").hidden || target !== null) tray(null); else $("tray").hidden = true; };
 // the tray opens under a finger that is still down; the click from lifting it must not close it
 let keep = false;
@@ -171,6 +195,7 @@ function add(m) {
   row.className = m.from === me ? "row mine" : "row";
   who.textContent = m.from; text.textContent = m.text || "";
   row.dataset.id = m.id;
+  if (!m.type && m.text) row.dataset.text = m.text;
   if (m.type === "sticker" && STICKERS[m.text]) { text.innerHTML = sticker(m.text); text.firstChild.classList.add("big"); }
   p.append(who, text);
   row.append(avatar(m.from), p);
@@ -198,10 +223,10 @@ function add(m) {
   $("log").scrollTop = $("log").scrollHeight;
 }
 
-let since = 0;
+let since = 0, dv = -1;
 async function poll() {
   try {
-    const r = await fetch("/poll?after=" + since + "&rv=" + rv);
+    const r = await fetch("/poll?after=" + since + "&rv=" + rv + "&dv=" + dv);
     if (r.status === 401) { $("auth").style.display = "flex"; return setTimeout(poll, 2000); }
     if (!r.ok) throw new Error(r.status);
     $("auth").style.display = "none";
@@ -211,6 +236,11 @@ async function poll() {
     avatars = d.avatars || {};
     if (newMe || changed) { showMe(); document.querySelectorAll("#log .av").forEach(paint); }
     rv = d.rv;
+    dv = d.dv;
+    if (d.ids) {
+      const alive = new Set(d.ids.map(String));
+      document.querySelectorAll("#log .row").forEach((row) => { if (!alive.has(row.dataset.id)) row.remove(); });
+    }
     if (d.reactions) reactions = d.reactions;
     d.messages.forEach((m) => { since = m.id; add(m); });
     if (d.reactions) document.querySelectorAll("#log .row").forEach(showReactions);
@@ -234,6 +264,14 @@ async function open(video) {
   stream.getTracks().forEach((t) => pc.addTrack(t, stream));
   pc.onicecandidate = (e) => e.candidate && signal({ ice: e.candidate });
   pc.ontrack = (e) => { $("theirs").srcObject = e.streams[0]; };
+  pc.onconnectionstatechange = () => {
+    const s = { connecting: "កំពុងភ្ជាប់...", connected: "បានភ្ជាប់", disconnected: "ដាច់ការតភ្ជាប់...", failed: "ភ្ជាប់មិនបាន" }[pc?.connectionState];
+    if (s) $("callstate").textContent = s;
+  };
+  $("callstate").textContent = "កំពុងរង់ចាំ...";
+  $("mute").textContent = "បិទមីក";
+  $("camoff").textContent = "បិទកាមេរ៉ា";
+  $("camoff").hidden = !video;
   $("mine").srcObject = stream;
   $("call").hidden = false;
 }
@@ -244,7 +282,15 @@ function hang() {
   waiting = [];
   $("call").hidden = true;
 }
-async function flush() { for (const c of waiting.splice(0)) await pc.addIceCandidate(c); }
+async function flush() { for (const c of waiting.splice(0)) if (c.from === peer) await pc.addIceCandidate(c.ice); }
+function toggle(kind, button, off, on) {
+  const t = stream?.getTracks().find((x) => x.kind === kind);
+  if (!t) return;
+  t.enabled = !t.enabled;
+  $(button).textContent = t.enabled ? off : on;
+}
+$("mute").onclick = () => toggle("audio", "mute", "បិទមីក", "បើកមីក");
+$("camoff").onclick = () => toggle("video", "camoff", "បិទកាមេរ៉ា", "បើកកាមេរ៉ា");
 
 async function onSignal({ from, data }) {
   if (data.offer) {
@@ -255,9 +301,12 @@ async function onSignal({ from, data }) {
     await pc.setLocalDescription(await pc.createAnswer());
     await signal({ answer: pc.localDescription });
     await flush();
-  } else if (from !== peer && !data.ice) return;
+  } else if (data.ice) {
+    // may arrive before the offer, so keep it with its sender
+    if (pc?.remoteDescription && from === peer) await pc.addIceCandidate(data.ice);
+    else waiting.push({ from, ice: data.ice });
+  } else if (from !== peer) return;
   else if (data.answer) { await pc.setRemoteDescription(data.answer); await flush(); }
-  else if (data.ice) { pc?.remoteDescription ? await pc.addIceCandidate(data.ice) : waiting.push(data.ice); }
   else if (data.bye) hang();
 }
 
@@ -273,7 +322,15 @@ async function call(video) {
 $("voice").onclick = () => call(false);
 $("video").onclick = () => call(true);
 $("end").onclick = () => { if (peer) signal({ bye: true }); hang(); };
-$("send").onclick = () => { const t = $("text").value.trim(); if (t) post("/send", { text: t }); $("text").value = ""; };
+$("send").onclick = async () => {
+  const t = $("text").value.trim();
+  if (!t) return;
+  $("text").value = "";
+  const r = await post("/send", { text: t }).catch(() => null);
+  if (r?.ok) return;
+  if (!$("text").value) $("text").value = t; // give the message back so it is not lost
+  alert((await r?.json().catch(() => null))?.error || "ផ្ញើមិនបាន សូមពិនិត្យអ៊ីនធឺណិត");
+};
 $("text").onkeydown = (e) => { if (e.key === "Enter") $("send").click(); };
 // in-page camera: photo, short video, or a file from the phone
 const MAX_SECONDS = 15;
@@ -365,8 +422,13 @@ $("face").onchange = async () => {
 };
 async function upload(blob) {
   if (blob.size > 1024 * 1024) return alert("ឯកសារធំពេក (អតិបរមា 1 MB)");
-  const r = await fetch("/upload", { method: "POST", headers: { "Content-Type": blob.type.split(";")[0] }, body: blob });
-  if (!r.ok) alert((await r.json()).error || "ផ្ញើមិនបាន");
+  $("status").hidden = false;
+  $("status").textContent = "កំពុងផ្ញើឯកសារ...";
+  const r = await fetch("/upload", { method: "POST", headers: { "Content-Type": blob.type.split(";")[0] }, body: blob }).catch(() => null);
+  $("status").hidden = true;
+  if (r?.ok) return;
+  const error = (await r?.json().catch(() => null))?.error || "ផ្ញើមិនបាន";
+  if (confirm(error + "\nព្យាយាមម្ដងទៀត?")) return upload(blob);
 }
 // photo editor: every photo gets a preview with styles before it is sent (GIF and video are sent as they are)
 let editSource, editStyle;
