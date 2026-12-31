@@ -372,6 +372,28 @@ function takesSignals() {
     return !!pc || !!ringing || Date.now() - Number(localStorage.getItem("vth-front")) > 20000;
   } catch { return true; }
 }
+// let this phone ring even when the chat is closed
+async function subscribePush() {
+  try {
+    if (window.Notification?.permission !== "granted" || !navigator.serviceWorker) return;
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const { key } = await (await fetch("/pushkey")).json();
+      const raw = atob(key.replace(/-/g, "+").replace(/_/g, "/"));
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
+    }
+    await post("/subscribe", { endpoint: sub.endpoint });
+  } catch (e) { console.log("push", e.message); }
+}
+document.addEventListener("click", async () => {
+  if (!me || window.Notification?.permission !== "default") return;
+  await Notification.requestPermission();
+  subscribePush();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !polling) { clearTimeout(timer); poll(); }
+});
 async function poll() {
   polling = true;
   const at = chatWith, started = turn;
@@ -385,6 +407,7 @@ async function poll() {
     const newMe = me !== d.name, changed = JSON.stringify(avatars) !== JSON.stringify(d.avatars || {});
     const renamed = JSON.stringify(nicks) !== JSON.stringify(d.nicks || {});
     nicks = d.nicks || {};
+    if (newMe) subscribePush();
     me = d.name; $("me").textContent = dn(me) + " ";
     $("me").insertAdjacentHTML("beforeend", icon("pencil"));
     if (renamed) { document.querySelectorAll("[data-nick]").forEach((el) => { el.textContent = dn(el.dataset.nick); }); $("who").replaceChildren(); }
@@ -417,10 +440,11 @@ async function poll() {
       showChats(d);
       showDm();
     }
-    const names = d.online.filter((n) => n !== me);
-    if (!$("who").options.length || names.join() !== [...$("who").options].map((o) => o.value).filter(Boolean).join()) {
+    const names = [...d.users].sort((a, b) => d.online.includes(b) - d.online.includes(a));
+    const labels = names.map((n) => (d.online.includes(n) ? "🟢 " : "📴 ") + dn(n));
+    if (!$("who").options.length || labels.join() !== [...$("who").options].map((o) => o.text).join()) {
       const old = $("who").value;
-      $("who").replaceChildren(...(names.length ? names.map((n) => new Option(dn(n), n)) : [new Option("គ្មានអ្នកអនឡាញ", "")]));
+      $("who").replaceChildren(...(names.length ? names.map((n, i) => new Option(labels[i], n)) : [new Option("គ្មានអ្នកផ្សេង", "")]));
       if (names.includes(old)) $("who").value = old;
     }
     // stop ringing at once if the caller gives up
@@ -515,7 +539,7 @@ async function onSignal({ from, data }) {
 
 async function call(video) {
   if (pc) return;
-  if (!$("who").value) return alert("គ្មានអ្នកអនឡាញទេ។ សូមឱ្យម្ខាងទៀតបើកទំព័រឆាតនៅលើអេក្រង់");
+  if (!$("who").value) return alert("មិនទាន់មានអ្នកផ្សេងឱ្យខលទេ");
   peer = $("who").value;
   try {
     await open(video);
@@ -523,7 +547,7 @@ async function call(video) {
     const sent = await signal({ offer: pc.localDescription, video });
     if (!sent.ok) throw new Error("ផ្ញើការខលមិនបាន (" + sent.status + ")");
     const mine = pc;
-    setTimeout(() => { if (pc === mine && !mine.remoteDescription) { signal({ bye: true }); hang(); alert("គ្មានអ្នកទទួល"); } }, 45000);
+    setTimeout(() => { if (pc === mine && !mine.remoteDescription) { signal({ bye: true }); hang(); alert("គ្មានអ្នកទទួល"); } }, 60000);
   } catch (err) { alert(err.message); hang(); }
 }
 $("voice").onclick = () => call(false);

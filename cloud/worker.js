@@ -2,6 +2,8 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, salt TEXT, hash TEXT)",
   "CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, name TEXT, exp INTEGER)",
   "CREATE TABLE IF NOT EXISTS msgs(id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT, text TEXT, type TEXT, data BLOB)",
+  "CREATE TABLE IF NOT EXISTS push(endpoint TEXT PRIMARY KEY, name TEXT)",
+  "CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT)",
   "CREATE TABLE IF NOT EXISTS signals(id INTEGER PRIMARY KEY AUTOINCREMENT, dest TEXT, sender TEXT, data TEXT)",
   "CREATE TABLE IF NOT EXISTS seen(name TEXT PRIMARY KEY, t INTEGER)",
   "CREATE TABLE IF NOT EXISTS ids(id TEXT PRIMARY KEY, name TEXT)",
@@ -46,6 +48,33 @@ const normId = (s) => {
   return /^\+?\d{8,15}$/.test(d) ? d : null;
 };
 const nickOf = (id) => id.includes("@") ? (id.split("@")[0].replace(/[^\p{L}\p{N}_-]/gu, "").slice(0, 20) || "user") : "user" + id.slice(-4);
+
+// ---- ring a closed phone (Web Push). Keys are made once and kept in the database. ----
+const b64 = (d) => btoa(typeof d === "string" ? d : String.fromCharCode(...new Uint8Array(d))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const PUSH_HOSTS = /^https:\/\/(fcm\.googleapis\.com|[a-z0-9.-]+\.push\.services\.mozilla\.com|[a-z0-9.-]+\.push\.apple\.com|[a-z0-9.-]+\.notify\.windows\.com)\//;
+async function vapid(db) {
+  const read = () => db("SELECT v FROM kv WHERE k='vapid'").first();
+  let row = await read();
+  if (!row) {
+    const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+    const made = { jwk: await crypto.subtle.exportKey("jwk", pair.privateKey), key: b64(await crypto.subtle.exportKey("raw", pair.publicKey)) };
+    await db("INSERT OR IGNORE INTO kv VALUES('vapid',?)", JSON.stringify(made)).run();
+    row = await read();
+  }
+  return JSON.parse(row.v);
+}
+async function ringPhones(db, dest, origin) {
+  const subs = (await db("SELECT endpoint FROM push WHERE name=?", dest).all()).results;
+  if (!subs.length) return;
+  const { jwk, key } = await vapid(db);
+  const signer = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  await Promise.allSettled(subs.map(async ({ endpoint }) => {
+    const data = b64(JSON.stringify({ typ: "JWT", alg: "ES256" })) + "." + b64(JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 3600, sub: origin }));
+    const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, signer, new TextEncoder().encode(data));
+    const r = await fetch(endpoint, { method: "POST", headers: { TTL: "60", Urgency: "high", Authorization: "vapid t=" + data + "." + b64(sig) + ", k=" + key } });
+    if (r.status === 404 || r.status === 410) await db("DELETE FROM push WHERE endpoint=?", endpoint).run();
+  }));
+}
 
 export default {
   async fetch(req, env) {
@@ -151,7 +180,7 @@ export default {
         convs: Object.fromEntries(convs.results.map((c) => [c.conv.split("\n").find((n) => n !== name), c.last])),
         dv, ids, rv, reactions, name, messages: messages.results, online: online.results.map((r) => r.name),
         avatars: Object.fromEntries(avatars.results.map((a) => [a.name, a.v])),
-        signals: signals.results.sort((a, b) => a.id - b.id).map((s) => ({ from: s.sender, data: JSON.parse(s.data) })),
+        signals: signals.results.sort((a, b) => a.id - b.id).map((s) => ({ from: s.sender, data: JSON.parse(s.data) })).filter((s) => !s.data.offer || now - (s.data.t || 0) < 60000),
       });
     }
     const media = /^\/media\/(\d+)$/.exec(path);
@@ -168,11 +197,25 @@ export default {
       if (!a) return json({}, 404);
       return new Response(Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0)), { headers: { "Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=31536000" } });
     }
+    if (path === "/pushkey") return json({ key: (await vapid(db)).key });
+    if (path === "/caller") {
+      const row = await db("SELECT v FROM kv WHERE k=?", "call:" + name).first();
+      const c = row && JSON.parse(row.v);
+      if (!c || now - c.t > 60000) return json({ from: null });
+      const nick = await db("SELECT nick FROM nicks WHERE name=?", c.from).first();
+      return json({ from: nick?.nick || c.from, video: c.video });
+    }
+    if (path === "/subscribe" && req.method === "POST") {
+      const endpoint = String((await req.json().catch(() => ({}))).endpoint || "");
+      if (endpoint.length > 1000 || !PUSH_HOSTS.test(endpoint)) return json({ error: "bad endpoint" }, 400);
+      await db("INSERT INTO push VALUES(?1,?2) ON CONFLICT(endpoint) DO UPDATE SET name=?2", endpoint, name).run();
+      return json({});
+    }
     if (path === "/ice") return json([{ urls: "stun:stun.l.google.com:19302" }, ...JSON.parse(env.TURN || "[]")]);
     if (req.method !== "POST") return json({}, 404);
 
     if (path === "/logout") {
-      await env.DB.batch([db("DELETE FROM sessions WHERE name=?", name), db("DELETE FROM seen WHERE name=?", name)]);
+      await env.DB.batch([db("DELETE FROM sessions WHERE name=?", name), db("DELETE FROM seen WHERE name=?", name), db("DELETE FROM push WHERE name=?", name)]);
       return json({}, 200, { "Set-Cookie": "s=; Path=/; Max-Age=0" });
     }
     if (path === "/avatar") {
@@ -191,7 +234,21 @@ export default {
       try { b = JSON.parse(raw); } catch { return json({}, 400); }
       if (!b?.data) return json({}, 400);
       if (await blocked(String(b.to))) return json({}, 403);
-      await db("INSERT INTO signals(dest,sender,data) SELECT name,?,? FROM users WHERE name=?", name, JSON.stringify(b.data), String(b.to)).run();
+      const dest = String(b.to);
+      if (b.data.offer) b.data.t = now;
+      await db("INSERT INTO signals(dest,sender,data) SELECT name,?,? FROM users WHERE name=?", name, JSON.stringify(b.data), dest).run();
+      if (b.data.offer) {
+        await db("INSERT INTO kv VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=?2", "call:" + dest, JSON.stringify({ from: name, t: now, video: !!b.data.video })).run();
+        await ringPhones(db, dest, url.origin);
+      } else if (b.data.bye || b.data.answer) {
+        // the call was given up (tell the phone that rang) or answered
+        const mine = b.data.bye ? dest : name, other = b.data.bye ? name : dest;
+        const row = await db("SELECT v FROM kv WHERE k=?", "call:" + mine).first();
+        if (row && JSON.parse(row.v).from === other) {
+          await db("DELETE FROM kv WHERE k=?", "call:" + mine).run();
+          if (b.data.bye) await ringPhones(db, mine, url.origin);
+        }
+      }
       return json({});
     }
     if (path === "/delete") {
