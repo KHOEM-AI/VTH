@@ -44,6 +44,12 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 #cambar button{width:58px;height:58px;padding:0;border-radius:50%;background:#22364a;color:#fff;display:flex;align-items:center;justify-content:center}
 #cambar #shot{background:#fff;color:#000}#cambar #film{background:#dc2626}
 #camtime{position:absolute;top:12px;left:0;right:0;text-align:center;font-size:16px;text-shadow:0 1px 3px #000}
+#edit{position:fixed;inset:0;z-index:21;background:#000;display:flex;flex-direction:column}
+#editview{flex:1;min-height:0;width:100%;object-fit:contain}
+#styles{display:flex;gap:10px;overflow-x:auto;padding:10px;flex:none}
+#styles button{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px;background:none;color:#fff;font-size:12px;border:2px solid transparent;border-radius:12px}
+#styles button.on{border-color:#3b82f6;background:#17293a}#styles canvas{width:64px;height:64px;object-fit:cover;border-radius:8px}
+#editbar{display:flex;gap:10px;padding:8px 10px 18px;flex:none}#editbar button{flex:1;height:48px;border-radius:24px;background:#22364a;color:#fff}#editbar #editsend{background:#3b82f6}
 </style></head><body>
 <form id="auth" style="position:fixed;inset:0;background:#0b1620;padding:24px;display:none;flex-direction:column;gap:10px;justify-content:center;z-index:9">
 <h2>VTH Chat</h2><input id="u" placeholder="អ៊ីមែល ឬលេខទូរសព្ទ" autocomplete="username" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" style="flex:0"><input id="pw" type="password" placeholder="Password (6 តួ+)" autocomplete="current-password" style="flex:0">
@@ -57,6 +63,8 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 <div id="tray" hidden></div>
 <div id="cam" hidden><div id="camtime"></div><video id="view" autoplay playsinline muted></video>
 <div id="cambar"><div><button id="camclose" aria-label="បិទ"></button>បិទ</div><div><button id="gallery" aria-label="រើសពីទូរសព្ទ"></button>រើសរូប</div><div><button id="shot" aria-label="ថតរូប"></button>ថតរូប</div><div><button id="film" aria-label="ថតវីដេអូ"></button><span id="filmtext">វីដេអូ</span></div><div><button id="flip" aria-label="ប្ដូរកាមេរ៉ា"></button>ប្ដូរ</div></div></div>
+<div id="edit" hidden><canvas id="editview"></canvas><div id="styles"></div>
+<div id="editbar"><button id="editcancel">បោះបង់</button><button id="editsend">ផ្ញើរូប</button></div></div>
 <script src="/stickers.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -308,7 +316,8 @@ $("shot").onclick = () => {
   if (filming || !v.videoWidth) return;
   c.width = v.videoWidth; c.height = v.videoHeight;
   c.getContext("2d").drawImage(v, 0, 0);
-  c.toBlob((blob) => { closeCamera(); upload(blob); }, "image/jpeg", 0.8);
+  closeCamera();
+  openEditor(c);
 };
 $("film").onclick = () => {
   if (filming) return filming.stop();
@@ -358,19 +367,151 @@ async function upload(blob) {
   const r = await fetch("/upload", { method: "POST", headers: { "Content-Type": blob.type.split(";")[0] }, body: blob });
   if (!r.ok) alert((await r.json()).error || "ផ្ញើមិនបាន");
 }
-async function shrink(file) {
-  if (!file.type.startsWith("image/") || file.type === "image/gif") return file;
-  const img = await createImageBitmap(file);
-  const k = Math.min(1, 1280 / Math.max(img.width, img.height));
+// photo editor: every photo gets a preview with styles before it is sent (GIF and video are sent as they are)
+let editSource, editStyle;
+function canvas(w, h) {
   const c = document.createElement("canvas");
-  c.width = img.width * k; c.height = img.height * k;
-  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-  return new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.7));
+  c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
+  return c;
 }
+function scaled(src, max) {
+  const k = Math.min(1, max / Math.max(src.width, src.height)), c = canvas(src.width * k, src.height * k);
+  c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+// soft copy made by shrinking and enlarging again, so it works on every phone
+function soft(src, by) {
+  const small = scaled(src, Math.max(src.width, src.height) / by), c = canvas(src.width, src.height);
+  c.getContext("2d").drawImage(small, 0, 0, c.width, c.height);
+  return c;
+}
+function grade(c, { contrast = 1, sat = 1, red = 0, green = 0, blue = 0, lift = 0, sharp = 0 }) {
+  const x = c.getContext("2d"), image = x.getImageData(0, 0, c.width, c.height), d = image.data;
+  const blur = sharp ? soft(c, 2).getContext("2d").getImageData(0, 0, c.width, c.height).data : null;
+  const add = [red, green, blue];
+  for (let i = 0; i < d.length; i += 4) {
+    const grey = 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
+    for (let k = 0; k < 3; k++) {
+      let v = d[i + k];
+      if (blur) v += (v - blur[i + k]) * sharp;
+      v = grey + (v - grey) * sat;
+      d[i + k] = (v - 128) * contrast + 128 + add[k] + lift;
+    }
+  }
+  x.putImageData(image, 0, 0);
+}
+function shade(x, w, h, strength) {
+  const g = x.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.hypot(w, h) / 2);
+  g.addColorStop(0, "#0000"); g.addColorStop(1, `rgba(0,0,0,${strength})`);
+  x.fillStyle = g; x.fillRect(0, 0, w, h);
+}
+function frame(x, w, h, inset, width, color) {
+  x.strokeStyle = color; x.lineWidth = width;
+  x.strokeRect(inset, inset, w - 2 * inset, h - 2 * inset);
+}
+const STYLES = {
+  none: ["ធម្មតា", () => {}],
+  hd: ["HD ច្បាស់", (c) => grade(c, { sharp: 0.9, contrast: 1.08, sat: 1.1 })],
+  depth: ["3D", (c, x, w, h, m) => {
+    const front = canvas(w, h);
+    front.getContext("2d").drawImage(c, 0, 0);
+    x.drawImage(soft(front, 24), -w * 0.05, -h * 0.05, w * 1.1, h * 1.1);
+    x.fillStyle = "#0006"; x.fillRect(0, 0, w, h);
+    x.save();
+    x.translate(w / 2, h / 2); x.rotate(-0.035);
+    x.shadowColor = "#000c"; x.shadowBlur = m * 0.06; x.shadowOffsetX = m * 0.025; x.shadowOffsetY = m * 0.035;
+    x.fillStyle = "#fff"; x.fillRect(-w * 0.41, -h * 0.41, w * 0.82, h * 0.82);
+    x.shadowColor = "transparent";
+    x.drawImage(front, -w * 0.41 + m * 0.012, -h * 0.41 + m * 0.012, w * 0.82 - m * 0.024, h * 0.82 - m * 0.024);
+    x.restore();
+  }],
+  dynamic: ["ឌីណាមិច", (c, x, w, h) => {
+    grade(c, { contrast: 1.22, sat: 1.35 });
+    const g = x.createLinearGradient(0, h, w, 0);
+    g.addColorStop(0, "rgba(37,99,235,.35)"); g.addColorStop(0.5, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(236,72,153,.35)");
+    x.fillStyle = g; x.fillRect(0, 0, w, h);
+    shade(x, w, h, 0.45);
+  }],
+  khmer: ["ខ្មែរ មាស", (c, x, w, h, m) => {
+    grade(c, { sat: 1.12, red: 18, green: 8, blue: -16 });
+    shade(x, w, h, 0.3);
+    frame(x, w, h, m * 0.025, m * 0.018, "#e7b94c");
+    frame(x, w, h, m * 0.052, m * 0.006, "#f8e3a1");
+  }],
+  japan: ["ជប៉ុន សាគូរ៉ា", (c, x, w, h, m) => {
+    grade(c, { contrast: 0.94, red: 14, blue: 8, lift: 8 });
+    // petals only along the edges, so faces stay clear
+    for (let i = 0; i < 28; i++) {
+      const along = (i * 0.618) % 1, depth = ((i * 0.37) % 1) * m * 0.09 + m * 0.02, side = i % 4;
+      const px = side < 2 ? along * w : side === 2 ? depth : w - depth;
+      const py = side > 1 ? along * h : side === 0 ? depth : h - depth;
+      x.save(); x.translate(px, py); x.rotate(i * 2.4);
+      x.fillStyle = i % 3 ? "rgba(255,183,207,.9)" : "rgba(255,221,232,.9)";
+      x.beginPath(); x.ellipse(0, 0, m * 0.022, m * 0.012, 0, 0, 7); x.fill();
+      x.restore();
+    }
+  }],
+  korea: ["កូរ៉េ ភ្លឺថ្លា", (c, x, w, h) => {
+    grade(c, { contrast: 0.92, sat: 1.05, blue: 8, lift: 18 });
+    x.globalAlpha = 0.22; x.globalCompositeOperation = "screen";
+    x.drawImage(soft(c, 10), 0, 0);
+    x.globalAlpha = 1; x.globalCompositeOperation = "source-over";
+  }],
+  france: ["បារាំង បុរាណ", (c, x, w, h, m) => {
+    grade(c, { contrast: 0.95, sat: 0.35, red: 18, green: 6, blue: -14, lift: 6 });
+    shade(x, w, h, 0.5);
+    frame(x, w, h, m * 0.02, m * 0.04, "#f4efe2");
+  }],
+};
+function render(source, key) {
+  const c = canvas(source.width, source.height), x = c.getContext("2d");
+  x.drawImage(source, 0, 0);
+  STYLES[key][1](c, x, c.width, c.height, Math.min(c.width, c.height));
+  return c;
+}
+function showStyle(key) {
+  editStyle = key;
+  const out = render(editSource, key), view = $("editview");
+  view.width = out.width; view.height = out.height;
+  view.getContext("2d").drawImage(out, 0, 0);
+  for (const b of $("styles").children) b.classList.toggle("on", b.dataset.k === key);
+}
+function openEditor(source) {
+  editSource = scaled(source, 1280);
+  const thumb = scaled(editSource, 160);
+  $("styles").replaceChildren(...Object.keys(STYLES).map((key) => {
+    const b = document.createElement("button");
+    b.dataset.k = key;
+    b.append(render(thumb, key), STYLES[key][0]);
+    b.onclick = () => showStyle(key);
+    return b;
+  }));
+  $("edit").hidden = false;
+  showStyle("none");
+}
+function closeEditor() {
+  $("edit").hidden = true;
+  editSource = null;
+}
+$("editcancel").onclick = closeEditor;
+$("editsend").onclick = async () => {
+  if (!editSource) return;
+  const out = render(editSource, editStyle);
+  closeEditor();
+  let blob;
+  for (const quality of [0.85, 0.7, 0.55, 0.4]) {
+    blob = await new Promise((ok) => out.toBlob(ok, "image/jpeg", quality));
+    if (blob.size <= 1024 * 1024) break;
+  }
+  await upload(blob);
+};
 $("pick").onchange = async () => {
   const f = $("pick").files[0];
   $("pick").value = "";
-  if (f) await upload(await shrink(f));
+  if (!f) return;
+  if (!f.type.startsWith("image/") || f.type === "image/gif") return upload(f);
+  try { openEditor(await createImageBitmap(f)); }
+  catch { alert("បើករូបនេះមិនបាន"); }
 };
 $("out").onclick = async () => { hang(); await post("/logout", {}); location.reload(); };
 $("rec").onclick = async () => {
