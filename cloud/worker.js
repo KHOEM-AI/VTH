@@ -9,10 +9,12 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS avatars(name TEXT PRIMARY KEY, v INTEGER, data TEXT)",
   "CREATE TABLE IF NOT EXISTS reacts(msg INTEGER, name TEXT, r TEXT, PRIMARY KEY(msg, name))",
   "CREATE TABLE IF NOT EXISTS version(k TEXT PRIMARY KEY, v INTEGER)",
+  "CREATE TABLE IF NOT EXISTS replies(msg INTEGER PRIMARY KEY, target INTEGER)",
 ];
 // keys of the drawings in public/stickers.js
 const STICKERS = ["like", "dislike", "heart", "hearts", "broken", "love", "smitten", "kiss", "ok", "clap", "handshake", "couple"];
-const TYPES = /^(audio\/(webm|ogg|mp4)|image\/(jpeg|png|gif|webp)|video\/(mp4|webm))$/;
+const TYPES = /^(audio\/(webm|ogg|mp4|mpeg)|image\/(jpeg|png|gif|webp)|video\/(mp4|webm))$/;
+const FILE = "application/octet-stream";
 const MAX_FILE = 1024 * 1024, KEEP = 300;
 let ready = false;
 
@@ -93,7 +95,7 @@ export default {
       await db("INSERT INTO seen VALUES(?1,?2) ON CONFLICT(name) DO UPDATE SET t=?2 WHERE t<?3", name, now, now - 20000).run();
       const after = Number(url.searchParams.get("after")) || 0;
       const [messages, signals, online, avatars] = await env.DB.batch([
-        db("SELECT id, sender AS \"from\", text, type FROM msgs WHERE id>? ORDER BY id", after),
+        db("SELECT m.id, m.sender AS \"from\", m.text, m.type, o.id AS reply, o.sender AS rfrom, substr(o.text,1,80) AS rtext FROM msgs m LEFT JOIN replies r ON r.msg=m.id LEFT JOIN msgs o ON o.id=r.target WHERE m.id>? ORDER BY m.id", after),
         db("DELETE FROM signals WHERE dest=? RETURNING id, sender, data", name),
         db("SELECT name FROM seen WHERE t>?", now - 45000),
         db("SELECT name, v FROM avatars"),
@@ -117,9 +119,12 @@ export default {
     }
     const media = /^\/media\/(\d+)$/.exec(path);
     if (media) {
-      const m = await db("SELECT type,data FROM msgs WHERE id=?", Number(media[1])).first();
+      const m = await db("SELECT type,text,data FROM msgs WHERE id=?", Number(media[1])).first();
       if (!m?.type) return json({}, 404);
-      return new Response(new Uint8Array(m.data), { headers: { "Content-Type": m.type, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400" } });
+      const headers = { "Content-Type": m.type, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400" };
+      // documents are only ever downloaded, never opened as a page of this site
+      if (m.type === FILE) headers["Content-Disposition"] = "attachment; filename*=UTF-8''" + encodeURIComponent(m.text).replace(/['()*]/g, "_");
+      return new Response(new Uint8Array(m.data), { headers });
     }
     if (path === "/avatar" && req.method === "GET") {
       const a = await db("SELECT data FROM avatars WHERE name=?", url.searchParams.get("u") || "").first();
@@ -158,6 +163,7 @@ export default {
       await env.DB.batch([
         db("DELETE FROM msgs WHERE id=?", id),
         db("DELETE FROM reacts WHERE msg=?", id),
+        db("DELETE FROM replies WHERE msg=?", id),
         db("INSERT INTO version VALUES('dels',1) ON CONFLICT(k) DO UPDATE SET v=v+1"),
       ]);
       return json({});
@@ -179,10 +185,15 @@ export default {
     }
     if (path === "/send" || path === "/upload") {
       if (await limited("send:" + name, 30, 6e4)) return json({ error: "ផ្ញើញឹកពេក" }, 429);
-      let text = "", type = null, data = null;
+      let text = "", type = null, data = null, reply = 0;
       if (path === "/upload") {
         type = (req.headers.get("content-type") || "").split(";")[0];
-        if (!TYPES.test(type) || Number(req.headers.get("content-length")) > MAX_FILE) return json({ error: "ប្រភេទ ឬទំហំមិនត្រឹមត្រូវ (≤1 MB)" }, 400);
+        if (!TYPES.test(type) && type !== FILE) type = FILE;
+        if (type === FILE) {
+          try { text = decodeURIComponent(req.headers.get("x-name") || ""); } catch {}
+          text = text.replace(/[\u0000-\u001f\/\\]/g, "_").slice(-100).toWellFormed() || "file";
+        }
+        if (Number(req.headers.get("content-length")) > MAX_FILE) return json({ error: "ឯកសារធំពេក (≤1 MB)" }, 400);
         data = await req.arrayBuffer();
         if (data.byteLength > MAX_FILE) return json({ error: "ធំពេក" }, 413);
       } else {
@@ -192,12 +203,15 @@ export default {
           if (!STICKERS.includes(b.sticker)) return json({}, 400);
           type = "sticker"; text = b.sticker;
         } else text = String(b.text || "").slice(0, 4000);
+        reply = Number(b.reply) || 0;
       }
       if (!text && !data) return json({ error: "សារទទេ" }, 400);
       await env.DB.batch([
         db("INSERT INTO msgs(sender,text,type,data) VALUES(?,?,?,?)", name, text, type, data),
+        ...(reply ? [db("INSERT INTO replies SELECT last_insert_rowid(), id FROM msgs WHERE id=?", reply)] : []),
         db("DELETE FROM msgs WHERE id <= (SELECT MAX(id) FROM msgs) - ?", KEEP),
         db("DELETE FROM reacts WHERE msg <= (SELECT MAX(id) FROM msgs) - ?", KEEP),
+        db("DELETE FROM replies WHERE msg <= (SELECT MAX(id) FROM msgs) - ?", KEEP),
       ]);
       return json({});
     }

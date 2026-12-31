@@ -7,6 +7,8 @@ header,footer,#call{padding:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:
 #log{flex:1;overflow:auto;padding:8px}#log p{background:#17293a;padding:8px;border-radius:8px;margin:6px 0;overflow-wrap:anywhere}
 input{flex:1;min-width:0}input,button,select{font-size:16px;padding:8px;border-radius:8px;border:0}
 video{width:48%;background:#000;max-height:30vh}audio{display:block;max-width:100%}
+#replybar{display:flex;gap:8px;align-items:center;padding:4px 12px;background:#17293a;font-size:13px}#replytext{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.quote{display:block;border-left:3px solid #f59e0b;padding-left:6px;margin-bottom:4px;opacity:.8}#log a{color:#fff;display:block}
 #status{padding:4px 12px;font-size:13px;text-align:center;background:#17293a}
 [hidden],header:has(+ #call[hidden]) #end{display:none!important}
 header{gap:8px;background:#12212f}
@@ -59,10 +61,12 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 <button>ចូល</button><button type="button" id="reg">ចុះឈ្មោះ</button></form>
 <header><div id="profile"><button id="myav" title="ប្ដូររូបរបស់ខ្ញុំ" aria-label="ប្ដូររូបរបស់ខ្ញុំ"></button><b id="me"></b><button id="out" title="ចាកចេញ" aria-label="ចាកចេញ"></button></div>
 <select id="who" aria-label="អ្នកដែលត្រូវខល"></select><button id="voice" title="ខល" aria-label="ខល"></button><button id="video" title="វីដេអូ" aria-label="វីដេអូ"></button><button id="end" title="បិទការខល" aria-label="បិទការខល"></button></header>
-<div id="call" hidden><video id="mine" autoplay playsinline muted></video><video id="theirs" autoplay playsinline></video><div id="callbar"><span id="callstate"></span><button id="mute" type="button"></button><button id="camoff" type="button"></button></div></div>
+<div id="call" hidden><video id="mine" autoplay playsinline muted></video><video id="theirs" autoplay playsinline></video><div id="callbar"><span id="callstate"></span><button id="mute" type="button"></button><button id="camoff" type="button"></button><button id="swap" type="button">ប្ដូរកាមេរ៉ា</button></div></div>
 <div id="log"></div>
 <div id="status" hidden></div>
-<footer><input id="text" placeholder="សរសេរសារ..."><button id="send" title="ផ្ញើ" aria-label="ផ្ញើ"></button><button id="feel" title="សញ្ញាអារម្មណ៍" aria-label="សញ្ញាអារម្មណ៍"></button><input id="pick" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" hidden><button id="clip" title="រូប ឬវីដេអូ" aria-label="រូប ឬវីដេអូ"></button><button id="rec" title="ថតសំឡេង" aria-label="ថតសំឡេង"></button></footer>
+<div id="replybar" hidden><span id="replytext"></span><button id="replyx" type="button" aria-label="បោះបង់ការឆ្លើយតប">✕</button></div>
+<footer><input id="text" placeholder="សរសេរសារ..."><button id="send" title="ផ្ញើ" aria-label="ផ្ញើ"></button><button id="attach" type="button" title="ផ្ញើឯកសារ" aria-label="ផ្ញើឯកសារ"></button><button id="feel" title="សញ្ញាអារម្មណ៍" aria-label="សញ្ញាអារម្មណ៍"></button><input id="pick" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" hidden><button id="clip" title="រូប ឬវីដេអូ" aria-label="រូប ឬវីដេអូ"></button><button id="rec" title="ថតសំឡេង" aria-label="ថតសំឡេង"></button></footer>
+<input id="docpick" type="file" hidden>
 <input id="face" type="file" accept="image/*" hidden>
 <div id="tray" hidden></div>
 <div id="cam" hidden><div id="camtime"></div><video id="view" autoplay playsinline muted></video>
@@ -76,6 +80,7 @@ const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Typ
 let me, pc, peer, stream, waiting = [], queue = Promise.resolve(), rec;
 const signal = (data, to = peer) => post("/signal", { to, data });
 const ICONS = {
+  clip: "M21 11l-9 9a6 6 0 01-8-8l9-9a4 4 0 016 6l-9 9a2 2 0 01-3-3l8-8",
   logout: "M10 17l5-5-5-5M15 12H3M14 3h6v18h-6",
   phone: "M5 3h4l2 5-3 2a12 12 0 006 6l2-3 5 2v4a2 2 0 01-2 2A17 17 0 013 5a2 2 0 012-2",
   video: "M3 6h12v12H3zM15 10l6-4v12l-6-4",
@@ -90,13 +95,14 @@ const ICONS = {
   smile: "M12 21a9 9 0 100-18 9 9 0 000 18zM8 14c2 3 6 3 8 0M9 9v1M15 9v1",
 };
 const icon = (n) => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICONS[n] + '"/></svg>';
-for (const [id, n] of [["out", "logout"], ["voice", "phone"], ["video", "video"], ["end", "close"], ["send", "send"], ["clip", "camera"], ["rec", "mic"], ["feel", "smile"], ["camclose", "close"], ["gallery", "image"], ["shot", "camera"], ["film", "record"], ["flip", "flip"]]) $(id).innerHTML = icon(n);
+for (const [id, n] of [["out", "logout"], ["voice", "phone"], ["video", "video"], ["end", "close"], ["send", "send"], ["clip", "camera"], ["rec", "mic"], ["feel", "smile"], ["attach", "clip"], ["camclose", "close"], ["gallery", "image"], ["shot", "camera"], ["film", "record"], ["flip", "flip"]]) $(id).innerHTML = icon(n);
 
 // one tray for both uses: send a feeling (target = null) or react to a message (target = its id)
 let target = null, reactions = {}, rv = -1;
 function tray(id) {
   target = id;
   const row = id === null ? null : document.querySelector('#log .row[data-id="' + id + '"]');
+  $("answer").hidden = !row;
   $("copy").hidden = !row?.dataset.text;
   $("del").hidden = !row?.classList.contains("mine");
   $("tray").hidden = false;
@@ -112,11 +118,25 @@ for (const k of Object.keys(STICKERS)) {
   };
   $("tray").append(b);
 }
-for (const [id, label] of [["copy", "ចម្លងអក្សរ"], ["del", "លុបសារ"]]) {
+for (const [id, label] of [["answer", "ឆ្លើយតប"], ["copy", "ចម្លងអក្សរ"], ["del", "លុបសារ"]]) {
   const b = document.createElement("button");
   b.id = id; b.type = "button"; b.className = "act"; b.textContent = label;
   $("tray").append(b);
 }
+let replyTo = 0;
+function setReply(id, label) {
+  replyTo = id;
+  $("replybar").hidden = !id;
+  $("replytext").textContent = label || "";
+}
+$("answer").onclick = () => {
+  $("tray").hidden = true;
+  const row = document.querySelector('#log .row[data-id="' + target + '"]');
+  if (!row) return;
+  setReply(target, "↩ " + row.dataset.from + ": " + (row.dataset.text || "ឯកសារ / រូប / សំឡេង").slice(0, 60));
+  $("text").focus();
+};
+$("replyx").onclick = () => setReply(0);
 $("copy").onclick = async () => {
   $("tray").hidden = true;
   const text = document.querySelector('#log .row[data-id="' + target + '"]')?.dataset.text;
@@ -195,11 +215,25 @@ function add(m) {
   row.className = m.from === me ? "row mine" : "row";
   who.textContent = m.from; text.textContent = m.text || "";
   row.dataset.id = m.id;
-  if (!m.type && m.text) row.dataset.text = m.text;
+  if ((!m.type || m.type === "application/octet-stream") && m.text) row.dataset.text = m.text;
   if (m.type === "sticker" && STICKERS[m.text]) { text.innerHTML = sticker(m.text); text.firstChild.classList.add("big"); }
-  p.append(who, text);
+  row.dataset.from = m.from;
+  p.append(who);
+  if (m.reply) {
+    const q = document.createElement("small");
+    q.className = "quote"; q.dataset.id = m.reply;
+    q.textContent = "↩ " + m.rfrom + ": " + (m.rtext || "ឯកសារ / រូប / សំឡេង");
+    p.append(q);
+  }
+  p.append(text);
   row.append(avatar(m.from), p);
-  if (m.type && m.type !== "sticker") {
+  if (m.type === "application/octet-stream") {
+    text.textContent = "";
+    const a = document.createElement("a");
+    a.href = "/media/" + m.id; a.download = m.text; a.textContent = "📄 " + m.text;
+    a.onclick = (e) => e.stopPropagation();
+    p.append(a);
+  } else if (m.type && m.type !== "sticker") {
     const v = document.createElement(m.type.split("/")[0] === "image" ? "img" : m.type.split("/")[0]);
     v.src = "/media/" + m.id; v.controls = true; v.preload = "none";
     p.append(v);
@@ -240,6 +274,8 @@ async function poll() {
     if (d.ids) {
       const alive = new Set(d.ids.map(String));
       document.querySelectorAll("#log .row").forEach((row) => { if (!alive.has(row.dataset.id)) row.remove(); });
+      document.querySelectorAll("#log .quote").forEach((q) => { if (!alive.has(q.dataset.id)) q.textContent = "↩ សារត្រូវបានលុប"; });
+      if (replyTo && !alive.has(String(replyTo))) setReply(0);
     }
     if (d.reactions) reactions = d.reactions;
     d.messages.forEach((m) => { since = m.id; add(m); });
@@ -271,7 +307,8 @@ async function open(video) {
   $("callstate").textContent = "កំពុងរង់ចាំ...";
   $("mute").textContent = "បិទមីក";
   $("camoff").textContent = "បិទកាមេរ៉ា";
-  $("camoff").hidden = !video;
+  $("camoff").hidden = $("swap").hidden = !video;
+  callFacing = "user";
   $("mine").srcObject = stream;
   $("call").hidden = false;
 }
@@ -289,6 +326,25 @@ function toggle(kind, button, off, on) {
   t.enabled = !t.enabled;
   $(button).textContent = t.enabled ? off : on;
 }
+let callFacing = "user", swapping = false;
+$("swap").onclick = async () => {
+  const call = pc, old = stream?.getVideoTracks()[0];
+  if (!old || swapping) return;
+  swapping = true;
+  const next = callFacing === "user" ? "environment" : "user";
+  const enabled = old.enabled;
+  const get = async (facingMode) => (await navigator.mediaDevices.getUserMedia({ video: { facingMode } })).getVideoTracks()[0];
+  try {
+    old.stop(); // many phones cannot open both cameras at once
+    let track = await get(next).then((t) => { callFacing = next; return t; }, () => get(callFacing));
+    if (pc !== call) return track.stop(); // the call ended meanwhile
+    track.enabled = enabled;
+    await call.getSenders().find((s) => s.track?.kind === "video")?.replaceTrack(track);
+    stream.removeTrack(old); stream.addTrack(track);
+    $("mine").srcObject = stream;
+  } catch { alert("ប្ដូរកាមេរ៉ាមិនបាន"); }
+  finally { swapping = false; }
+};
 $("mute").onclick = () => toggle("audio", "mute", "បិទមីក", "បើកមីក");
 $("camoff").onclick = () => toggle("video", "camoff", "បិទកាមេរ៉ា", "បើកកាមេរ៉ា");
 
@@ -326,8 +382,11 @@ $("send").onclick = async () => {
   const t = $("text").value.trim();
   if (!t) return;
   $("text").value = "";
-  const r = await post("/send", { text: t }).catch(() => null);
+  const reply = replyTo, label = $("replytext").textContent;
+  setReply(0);
+  const r = await post("/send", { text: t, reply }).catch(() => null);
   if (r?.ok) return;
+  if (!replyTo) setReply(reply, label);
   if (!$("text").value) $("text").value = t; // give the message back so it is not lost
   alert((await r?.json().catch(() => null))?.error || "ផ្ញើមិនបាន សូមពិនិត្យអ៊ីនធឺណិត");
 };
@@ -424,7 +483,7 @@ async function upload(blob) {
   if (blob.size > 1024 * 1024) return alert("ឯកសារធំពេក (អតិបរមា 1 MB)");
   $("status").hidden = false;
   $("status").textContent = "កំពុងផ្ញើឯកសារ...";
-  const r = await fetch("/upload", { method: "POST", headers: { "Content-Type": blob.type.split(";")[0] }, body: blob }).catch(() => null);
+  const r = await fetch("/upload", { method: "POST", headers: { "Content-Type": blob.type.split(";")[0] || "application/octet-stream", "X-Name": encodeURIComponent((blob.name || "file").toWellFormed?.() || "file") }, body: blob }).catch(() => null);
   $("status").hidden = true;
   if (r?.ok) return;
   const error = (await r?.json().catch(() => null))?.error || "ផ្ញើមិនបាន";
@@ -575,6 +634,12 @@ $("pick").onchange = async () => {
   if (!f.type.startsWith("image/") || f.type === "image/gif") return upload(f);
   try { openEditor(await createImageBitmap(f)); }
   catch { alert("បើករូបនេះមិនបាន"); }
+};
+$("attach").onclick = () => $("docpick").click();
+$("docpick").onchange = () => {
+  const f = $("docpick").files[0];
+  $("docpick").value = "";
+  if (f) upload(f);
 };
 $("out").onclick = async () => { hang(); await post("/logout", {}); location.reload(); };
 $("rec").onclick = async () => {
