@@ -205,6 +205,7 @@ export default {
       return json({ sent: await ringPhones(db, name, url.origin) || [] });
     }
     if (path === "/caller") {
+      await db("INSERT INTO kv VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=?2", "poll:" + name, String(now)).run();
       const test = await db("SELECT v FROM kv WHERE k=?", "test:" + name).first();
       if (test && now - Number(test.v) < 30000) return json({ test: true });
       // newest message from someone else that this person may see
