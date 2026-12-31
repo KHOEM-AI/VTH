@@ -31,11 +31,11 @@ public class CallService extends Service {
     NotificationManager nm = getSystemService(NotificationManager.class);
     nm.createNotificationChannel(new NotificationChannel("status", "ស្ថានភាព", NotificationManager.IMPORTANCE_LOW));
     nm.createNotificationChannel(new NotificationChannel("msg", "សារថ្មី", NotificationManager.IMPORTANCE_HIGH));
-    NotificationChannel call = new NotificationChannel("call", "ខលចូល", NotificationManager.IMPORTANCE_HIGH);
+    NotificationChannel call = new NotificationChannel("call2", "ខលចូល", NotificationManager.IMPORTANCE_HIGH);
     call.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
-        new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build());
+        new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build());
     call.enableVibration(true);
-    call.setVibrationPattern(new long[] { 0, 700, 500, 700, 500 });
+    call.setVibrationPattern(new long[] { 0, 1500, 300, 1500, 300, 1500, 300 });
     call.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
     nm.createNotificationChannel(call);
     Notification n = build("status", "រង់ចាំខល", false).setOngoing(true).build();
@@ -84,9 +84,9 @@ public class CallService extends Service {
             if (o.optLong("t") != rung) {
               rung = o.optLong("t");
               if (!visible) {
-                Notification.Builder b = build("call", "📞 " + o.optString("from") + " កំពុងខល", true)
+                Notification.Builder b = build("call2", "📞 " + o.optString("from") + " កំពុងខល", true)
                     .setContentText("ចុចដើម្បីទទួល").setCategory(Notification.CATEGORY_CALL).setTimeoutAfter(45000).setAutoCancel(true);
-                b.setFullScreenIntent(build("call", "", true).build().contentIntent, true);
+                b.setFullScreenIntent(build("call2", "", true).build().contentIntent, true);
                 Notification n = b.build();
                 n.flags |= Notification.FLAG_INSISTENT;
                 nm.notify(CALL, n);
