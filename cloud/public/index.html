@@ -117,7 +117,11 @@ $("bell").onclick = () => {
 // incoming call screen: resolves true when accepted
 function ring(from) {
   return new Promise((answer) => {
-    const end = (yes, gone) => { clearTimeout(timeout); SOUNDS.call.pause(); $("ring").hidden = true; ringing = null; answer(gone ? "gone" : yes); };
+    const shake = () => navigator.vibrate?.([600, 400, 600]);
+    shake();
+    const buzz = setInterval(shake, 2000);
+    $("ring").onpointerdown = () => { if (SOUNDS.call.paused) play("call"); };
+    const end = (yes, gone) => { clearInterval(buzz); navigator.vibrate?.(0); clearTimeout(timeout); SOUNDS.call.pause(); $("ring").hidden = true; ringing = null; answer(gone ? "gone" : yes); };
     const timeout = setTimeout(() => end(false), 40000);
     ringing = { from, cancel: () => end(false, true) };
     $("ringname").textContent = "📞 " + dn(from) + " កំពុងខល";
@@ -128,6 +132,8 @@ function ring(from) {
   });
 }
 const signal = (data, to = peer) => post("/signal", { to, data });
+// leaves a private message so the other person sees the call later
+function missed(who) { post(to("/send", who), { text: "📞 ខលខកខាន" }).catch(() => {}); }
 const ICONS = {
   bell: "M6 9a6 6 0 0112 0c0 6 2 7 2 8H4c0-1 2-2 2-8M10 21h4",
   belloff: "M6 9a6 6 0 0112 0c0 6 2 7 2 8H4c0-1 2-2 2-8M10 21h4M3 3l18 18",
@@ -548,7 +554,7 @@ async function onSignal({ from, data }) {
       // network data of a call that was not answered must not reach the next one
       waiting = waiting.filter((c) => c.from !== from);
       // if the caller already hung up, answering "bye" could end their next call
-      return yes === "gone" ? undefined : signal({ bye: true }, from);
+      return yes === "gone" ? undefined : signal({ bye: true, busy: !!pc }, from);
     }
     peer = from;
     await open(data.video);
@@ -561,9 +567,13 @@ async function onSignal({ from, data }) {
     if (pc?.remoteDescription && from === peer) await pc.addIceCandidate(data.ice);
     else waiting.push({ from, ice: data.ice });
   } else if (from !== peer) return;
-  else if (data.ringing) { if (!pc.remoteDescription) tone(true); }
+  else if (data.ringing) { if (!pc.remoteDescription) { tone(true); $("callstate").textContent = "កំពុងរោទ៍..."; } }
   else if (data.answer) { stopTone(); await pc.setRemoteDescription(data.answer); await flush(); }
-  else if (data.bye) hang();
+  else if (data.bye) {
+    const who = !pc.remoteDescription && pc.callee;
+    hang();
+    if (who) { missed(who); alert(data.busy ? "គេកំពុងជាប់ខលផ្សេង" : "គេមិនបានទទួល"); }
+  }
 }
 
 async function call(video) {
@@ -576,13 +586,14 @@ async function call(video) {
     const sent = await signal({ offer: pc.localDescription, video });
     if (!sent.ok) throw new Error("ផ្ញើការខលមិនបាន (" + sent.status + ")");
     const mine = pc;
+    mine.callee = peer;
     if (!mine.remoteDescription) tone(false);
-    setTimeout(() => { if (pc === mine && !mine.remoteDescription) { signal({ bye: true }); hang(); alert("គ្មានអ្នកទទួល"); } }, 60000);
+    setTimeout(() => { if (pc === mine && !mine.remoteDescription) { signal({ bye: true }); missed(mine.callee); hang(); alert("គ្មានអ្នកទទួល"); } }, 60000);
   } catch (err) { alert(err.message); hang(); }
 }
 $("voice").onclick = () => call(false);
 $("video").onclick = () => call(true);
-$("end").onclick = () => { if (peer) signal({ bye: true }); hang(); };
+$("end").onclick = () => { if (pc?.callee && !pc.remoteDescription) missed(pc.callee); if (peer) signal({ bye: true }); hang(); };
 $("send").onclick = async () => {
   const t = $("text").value.trim();
   if (!t) return;
