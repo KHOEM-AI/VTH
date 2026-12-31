@@ -11,6 +11,7 @@ video{width:48%;background:#000;max-height:30vh}audio{display:block;max-width:10
 .quote{display:block;border-left:3px solid #f59e0b;padding-left:6px;margin-bottom:4px;opacity:.8}#log a{color:#fff;display:block}
 #chats{display:flex;gap:6px;overflow-x:auto;padding:6px 8px;flex:none;background:#12212f}#chats button{flex:none;background:#22364a;color:#fff;border-radius:18px;font-size:14px}#chats button.on{background:#3b82f6}
 #dmbar{display:flex;gap:6px;align-items:center;padding:4px 8px;font-size:13px}#dmname{flex:1}#dmbar button{background:#22364a;color:#fff;font-size:13px}
+#ring{position:fixed;inset:0;z-index:25;background:#0b1620f2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;font-size:22px}#ring div{display:flex;gap:28px}#ring button{width:110px;height:56px;border-radius:28px;color:#fff;background:#16a34a}#ring #decline{background:#dc2626}
 #status{padding:4px 12px;font-size:13px;text-align:center;background:#17293a}
 [hidden],header:has(+ #call[hidden]) #end{display:none!important}
 header{gap:8px;background:#12212f}
@@ -19,7 +20,7 @@ header{gap:8px;background:#12212f}
 #who{flex:1;min-width:0;height:46px;border-radius:23px;background:#22364a;color:#fff;padding:0 14px}
 header button,footer button{width:46px;height:46px;flex:none;padding:0;border-radius:50%;background:#22364a;color:#fff;display:flex;align-items:center;justify-content:center}
 #end{background:#dc2626!important}#send{background:#3b82f6!important}#rec.on{background:#dc2626}
-footer{background:#12212f;flex-wrap:nowrap}#text{height:46px;border-radius:23px;padding:0 16px;box-sizing:border-box}
+footer{background:#12212f;flex-wrap:nowrap;gap:4px}footer button{width:40px!important;height:40px!important}#text{height:46px;border-radius:23px;padding:0 16px;box-sizing:border-box}
 svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .av{position:relative;width:36px;height:36px;flex:none;border-radius:50%;overflow:hidden;background:#334155;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:600;text-transform:uppercase}
 .av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -61,7 +62,7 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 <h2>VTH Chat</h2><input id="u" placeholder="អ៊ីមែល ឬលេខទូរសព្ទ" autocomplete="username" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" style="flex:0"><input id="pw" type="password" placeholder="Password" autocomplete="current-password" style="flex:0">
 <input id="inv" placeholder="លេខកូដអញ្ជើញ (ពេលចុះឈ្មោះ)" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="flex:0">
 <button>ចូល</button><button type="button" id="reg">ចុះឈ្មោះ</button></form>
-<header><div id="profile"><button id="myav" title="ប្ដូររូបរបស់ខ្ញុំ" aria-label="ប្ដូររូបរបស់ខ្ញុំ"></button><b id="me"></b><button id="out" title="ចាកចេញ" aria-label="ចាកចេញ"></button></div>
+<header><div id="profile"><button id="myav" title="ប្ដូររូបរបស់ខ្ញុំ" aria-label="ប្ដូររូបរបស់ខ្ញុំ"></button><b id="me"></b><button id="bell" type="button" title="សំឡេង" aria-label="បិទបើកសំឡេង">🔔</button><button id="out" title="ចាកចេញ" aria-label="ចាកចេញ"></button></div>
 <select id="who" aria-label="អ្នកដែលត្រូវខល"></select><button id="voice" title="ខល" aria-label="ខល"></button><button id="video" title="វីដេអូ" aria-label="វីដេអូ"></button><button id="end" title="បិទការខល" aria-label="បិទការខល"></button></header>
 <div id="call" hidden><video id="mine" autoplay playsinline muted></video><video id="theirs" autoplay playsinline></video><div id="callbar"><span id="callstate"></span><button id="mute" type="button"></button><button id="camoff" type="button"></button><button id="swap" type="button">ប្ដូរកាមេរ៉ា</button></div></div>
 <nav id="chats" aria-label="បញ្ជីសន្ទនា"></nav>
@@ -73,6 +74,7 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 <input id="docpick" type="file" hidden>
 <input id="face" type="file" accept="image/*" hidden>
 <div id="tray" hidden></div>
+<div id="ring" hidden><b id="ringname"></b><div><button id="decline" type="button">បដិសេធ</button><button id="accept" type="button">ទទួល</button></div></div>
 <div id="cam" hidden><div id="camtime"></div><video id="view" autoplay playsinline muted></video>
 <div id="cambar"><div><button id="camclose" aria-label="បិទ"></button>បិទ</div><div><button id="gallery" aria-label="រើសពីទូរសព្ទ"></button>រើសរូប</div><div><button id="shot" aria-label="ថតរូប"></button>ថតរូប</div><div><button id="film" aria-label="ថតវីដេអូ"></button><span id="filmtext">វីដេអូ</span></div><div><button id="flip" aria-label="ប្ដូរកាមេរ៉ា"></button>ប្ដូរ</div></div></div>
 <div id="edit" hidden><canvas id="editview"></canvas><div id="styles"></div>
@@ -82,6 +84,42 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 const $ = (id) => document.getElementById(id);
 const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 let me, pc, peer, stream, waiting = [], queue = Promise.resolve(), rec;
+// sounds: our own short beats in /sounds
+const SOUNDS = {};
+for (const k of ["call", "chat", "private"]) SOUNDS[k] = new Audio("/sounds/" + k + ".wav");
+SOUNDS.call.loop = true;
+let quiet = false, known = null, ringing = null;
+try { quiet = localStorage.getItem("vth-quiet") === "1"; } catch {}
+function play(k) {
+  if (quiet) return;
+  SOUNDS[k].currentTime = 0;
+  SOUNDS[k].play().catch(() => {}); // the browser allows sound only after the first touch
+}
+// phones allow sound only for players started by a touch
+document.addEventListener("pointerdown", () => {
+  for (const a of Object.values(SOUNDS)) if (a.paused) { a.muted = true; a.play().then(() => { a.pause(); a.currentTime = 0; a.muted = false; }, () => { a.muted = false; }); }
+}, { once: true });
+function showBell() { $("bell").textContent = quiet ? "🔕" : "🔔"; }
+showBell();
+$("bell").onclick = () => {
+  quiet = !quiet;
+  try { localStorage.setItem("vth-quiet", quiet ? "1" : "0"); } catch {}
+  showBell();
+  if (quiet) Object.values(SOUNDS).forEach((a) => a.pause()); else play("chat");
+};
+// incoming call screen: resolves true when accepted
+function ring(from) {
+  return new Promise((answer) => {
+    const end = (yes, gone) => { clearTimeout(timeout); SOUNDS.call.pause(); $("ring").hidden = true; ringing = null; answer(gone ? "gone" : yes); };
+    const timeout = setTimeout(() => end(false), 40000);
+    ringing = { from, cancel: () => end(false, true) };
+    $("ringname").textContent = "📞 " + from + " កំពុងខល";
+    $("ring").hidden = false;
+    $("accept").onclick = () => end(true);
+    $("decline").onclick = () => end(false);
+    play("call");
+  });
+}
 const signal = (data, to = peer) => post("/signal", { to, data });
 const ICONS = {
   clip: "M21 11l-9 9a6 6 0 01-8-8l9-9a4 4 0 016 6l-9 9a2 2 0 01-3-3l8-8",
@@ -333,6 +371,7 @@ async function poll() {
     // signals below are always handled; messages only if the person is still in the same conversation
     switched = started !== turn;
     if (!switched) {
+      if (rv !== -1 && d.messages.some((m) => m.from !== d.name)) play(at ? "private" : "chat");
       rv = d.rv;
       dv = d.dv;
       if (d.ids) {
@@ -344,6 +383,9 @@ async function poll() {
       if (d.reactions) reactions = d.reactions;
       d.messages.forEach((m) => { since = m.id; add(m); });
       if (d.reactions) document.querySelectorAll("#log .row").forEach(showReactions);
+      // a private message in a chat that is not open
+      if (known && Object.keys(d.convs).some((n) => n !== chatWith && d.convs[n] > (known[n] || 0))) play("private");
+      known = d.convs;
       blocked = d.blocked;
       showChats(d);
       showDm();
@@ -354,7 +396,10 @@ async function poll() {
       $("who").replaceChildren(...(names.length ? names.map((n) => new Option(n)) : [new Option("គ្មានអ្នកអនឡាញ", "")]));
       if (names.includes(old)) $("who").value = old;
     }
-    d.signals.forEach((m) => { queue = queue.then(() => onSignal(m)).catch((err) => { alert(err.message); hang(); }); });
+    // stop ringing at once if the caller gives up
+    d.signals.forEach((m) => { if (m.data.bye && ringing?.from === m.from) ringing.cancel(); });
+    // an offer already given up in the same answer must not ring
+    d.signals.filter((m, i) => !(m.data.offer && d.signals.slice(i + 1).some((n) => n.from === m.from && n.data.bye))).forEach((m) => { queue = queue.then(() => onSignal(m)).catch((err) => { alert(err.message); hang(); }); });
   } catch { $("me").textContent = "⚠️ ដាច់ការតភ្ជាប់"; }
   polling = false;
   timer = setTimeout(poll, started !== turn ? 0 : pc ? 1500 : document.hidden ? 15000 : 3000);
@@ -419,7 +464,13 @@ $("camoff").onclick = () => toggle("video", "camoff", "បិទកាមេរ�
 
 async function onSignal({ from, data }) {
   if (data.offer) {
-    if (pc || !confirm(from + " កំពុងខល។ ទទួល?")) return signal({ bye: true }, from);
+    const yes = pc ? false : await ring(from);
+    if (yes !== true) {
+      // network data of a call that was not answered must not reach the next one
+      waiting = waiting.filter((c) => c.from !== from);
+      // if the caller already hung up, answering "bye" could end their next call
+      return yes === "gone" ? undefined : signal({ bye: true }, from);
+    }
     peer = from;
     await open(data.video);
     await pc.setRemoteDescription(data.offer);
