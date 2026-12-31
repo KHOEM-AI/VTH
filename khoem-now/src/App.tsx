@@ -51,7 +51,7 @@ const NAV: { name: Section; icon: string; detail: string }[] = [
   { name: "Dashboard", icon: "grid", detail: "Overview" },
   { name: "Photos", icon: "image", detail: "Image collection" },
   { name: "Videos", icon: "video", detail: "Video library" },
-  ...(location.hostname === "127.0.0.1" ? [{ name: "Chat" as Section, icon: "video", detail: "Video Call" }] : []),
+  { name: "Chat", icon: "video", detail: "Video Call" },
   { name: "SMS", icon: "message", detail: "Send SMS by phone number" },
   { name: "Music", icon: "music", detail: "Audio collection" },
   { name: "Documents", icon: "file", detail: "Personal documents" },

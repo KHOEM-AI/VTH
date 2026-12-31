@@ -10,6 +10,7 @@ test("chat server", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "vth-chat-"));
   for (const f of ["server.mjs", "index.html"]) copyFileSync(fileURLToPath(new URL(f, import.meta.url)), join(dir, f));
   writeFileSync(join(dir, "pass.txt"), "invite-code-123");
+  writeFileSync(join(dir, "users.json"), "");
   const port = 20000 + Math.floor(Math.random() * 20000);
   const server = spawn(process.execPath, [join(dir, "server.mjs")], { env: { ...process.env, PORT: String(port) } });
   t.after(() => { server.kill(); rmSync(dir, { recursive: true, force: true }); });
@@ -33,4 +34,6 @@ test("chat server", async (t) => {
   assert.deepEqual(messages.map((m) => m.text), ["សួស្តី", ""]);
   assert.equal((await fetch(`${base}/media/${messages[1].media}`, { headers: { cookie } })).status, 200);
   assert.equal((await fetch(`${base}/media/${messages[1].media}`)).status, 401);
+  assert.equal((await post("/logout", {})).status, 200);
+  assert.equal((await fetch(base + "/poll", { headers: { cookie } })).status, 401);
 });
