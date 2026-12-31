@@ -207,11 +207,13 @@ export default {
     if (path === "/caller") {
       const test = await db("SELECT v FROM kv WHERE k=?", "test:" + name).first();
       if (test && now - Number(test.v) < 30000) return json({ test: true });
+      // newest message from someone else that this person may see
+      const last = (await db("SELECT m.id FROM msgs m LEFT JOIN dm d ON d.msg=m.id WHERE m.sender<>?1 AND (d.conv IS NULL OR instr(char(10)||d.conv||char(10), char(10)||?1||char(10))>0) ORDER BY m.id DESC LIMIT 1", name).first())?.id || 0;
       const row = await db("SELECT v FROM kv WHERE k=?", "call:" + name).first();
       const c = row && JSON.parse(row.v);
-      if (!c || now - c.t > 60000) return json({ from: null });
+      if (!c || now - c.t > 60000) return json({ from: null, last });
       const nick = await db("SELECT nick FROM nicks WHERE name=?", c.from).first();
-      return json({ from: nick?.nick || c.from, id: c.from, video: c.video });
+      return json({ from: nick?.nick || c.from, id: c.from, video: c.video, t: c.t, last });
     }
     if (path === "/subscribe" && req.method === "POST") {
       const endpoint = String((await req.json().catch(() => ({}))).endpoint || "");

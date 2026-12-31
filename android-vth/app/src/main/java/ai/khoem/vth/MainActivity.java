@@ -79,6 +79,7 @@ public class MainActivity extends Activity {
         runOnUiThread(new Runnable() {
           @Override public void run() {
             if (d != null && allowedInside(d)) web.loadUrl(d.toString());
+            else if (isCall(getIntent())) web.loadUrl(CallService.CHAT);
             else web.loadUrl(local ? "http://" + LOCAL_HOST + ":" + LOCAL_PORT + LOCAL_PATH : "https://" + PUBLIC_ORIGIN + PUBLIC_PATH);
           }
         });
@@ -216,12 +217,48 @@ public class MainActivity extends Activity {
     } else super.onActivityResult(code, result, data);
   }
 
-  /** Camera and microphone are asked once, the first time the app opens; calls and recording then never ask again. */
+  /** Asks for what is still missing, then starts waiting for calls. */
   private void askOnce() {
     SharedPreferences sp = getSharedPreferences("vth", MODE_PRIVATE);
-    if (sp.getBoolean("asked", false)) return;
+    java.util.ArrayList<String> need = new java.util.ArrayList<String>();
+    if (!sp.getBoolean("asked", false)) { need.add(Manifest.permission.CAMERA); need.add(Manifest.permission.RECORD_AUDIO); }
     sp.edit().putBoolean("asked", true).apply();
-    requestPermissions(new String[] { Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO }, REQ_START);
+    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+      need.add(Manifest.permission.POST_NOTIFICATIONS);
+    if (need.isEmpty()) askBattery(); else requestPermissions(need.toArray(new String[0]), REQ_START);
+    startForegroundService(new Intent(this, CallService.class));
+  }
+
+  private void askBattery() {
+    if (getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())) return;
+    try {
+      startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
+    } catch (Exception ignore) {}
+  }
+
+  private boolean isCall(Intent i) {
+    boolean call = i != null && i.getBooleanExtra("call", false);
+    if (call && Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
+    return call;
+  }
+
+  @Override protected void onNewIntent(Intent i) {
+    super.onNewIntent(i);
+    setIntent(i);
+    if (isCall(i) && !String.valueOf(web.getUrl()).startsWith(CallService.CHAT)) web.loadUrl(CallService.CHAT);
+  }
+
+  @Override protected void onResume() {
+    super.onResume();
+    CallService.visible = true;
+    getSystemService(android.app.NotificationManager.class).cancel(CallService.CALL);
+    getSystemService(android.app.NotificationManager.class).cancel(CallService.MSG);
+  }
+
+  @Override protected void onStop() {
+    super.onStop();
+    CallService.visible = false;
+    if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(false);
   }
 
   private static boolean accepts(String[] acc, String kind) {
@@ -260,6 +297,7 @@ public class MainActivity extends Activity {
 
   @Override
   public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+    if (code == REQ_START) askBattery();
     if (code != REQ_PERM || pendingWeb == null) return;
     boolean ok = res.length > 0;
     for (int r : res) if (r != PackageManager.PERMISSION_GRANTED) ok = false;
