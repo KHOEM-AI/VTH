@@ -504,3 +504,27 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Chat shortcut and SMS panel on the front page */
+.chat-shortcut{width:100%;display:flex;align-items:center;gap:14px;padding:18px;text-align:left;border:1px solid var(--cyan);border-radius:18px;background:var(--panel);color:var(--text);cursor:pointer}
+.chat-shortcut>span:nth-child(2){flex:1;display:grid;gap:4px}
+.chat-shortcut strong{font-size:17px}
+.chat-shortcut small{font-size:12px;color:var(--muted)}
+.chat-shortcut .collection-icon{width:52px;height:52px;flex:none}
+.sms-panel{margin-top:14px;padding:18px;border:1px solid var(--line);border-radius:18px;background:var(--panel)}
+.sms-panel .section-title{margin-bottom:14px}
+.sms-field{display:grid;gap:6px;margin-bottom:12px;font-size:12px;color:var(--muted)}
+.sms-panel input,.sms-panel textarea{width:100%;box-sizing:border-box;min-width:0;padding:13px;border:1px solid var(--line);border-radius:11px;background:var(--bg);color:var(--text);font:inherit;font-size:16px}
+.sms-panel textarea{resize:vertical}
+.sms-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.sms-button{display:grid;place-items:center;min-height:46px;box-sizing:border-box;padding:9px 13px;border:1px solid var(--line);border-radius:11px;background:var(--tint);color:var(--text);font:inherit;font-size:13px;font-weight:700;text-align:center;text-decoration:none;cursor:pointer}
+.sms-button--main{grid-column:1/-1;background:var(--cyan);border-color:var(--cyan);color:#041522;font-size:15px}
+.sms-button[aria-disabled="true"],.sms-button:disabled{opacity:.45;cursor:default}
+.sms-note{margin:10px 0 14px;font-size:11px;line-height:1.7;color:var(--muted)}
+.sms-save{display:grid;grid-template-columns:1fr auto;gap:9px}
+.sms-contacts{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px}
+.sms-contacts li{display:flex;gap:8px}
+.sms-contact{flex:1;min-width:0;display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px 13px;border:1px solid var(--line);border-radius:11px;background:var(--bg);color:var(--text);font:inherit;text-align:left;cursor:pointer}
+.sms-contact strong{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sms-contact small{font-size:12px;color:var(--muted)}
+.sms-remove{width:44px;flex:none;border:1px solid var(--line);border-radius:11px;background:transparent;color:var(--muted);cursor:pointer}

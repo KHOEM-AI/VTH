@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import "./App.css";
+import SmsPanel from "./components/SmsPanel";
 
 type Section =
   | "Dashboard" | "Photos" | "Videos" | "Music"
-  | "Documents" | "Code" | "Archive" | "Certificates" | "Storage" | "Search" | "Chat";
+  | "Documents" | "Code" | "Archive" | "Certificates" | "Storage" | "Search" | "Chat" | "SMS";
 
 type VaultFile = { name: string; size: number };
 type KIFile = {
@@ -51,6 +52,7 @@ const NAV: { name: Section; icon: string; detail: string }[] = [
   { name: "Photos", icon: "image", detail: "Image collection" },
   { name: "Videos", icon: "video", detail: "Video library" },
   { name: "Chat", icon: "video", detail: "Video Call" },
+  { name: "SMS", icon: "message", detail: "Send SMS by phone number" },
   { name: "Music", icon: "music", detail: "Audio collection" },
   { name: "Documents", icon: "file", detail: "Personal documents" },
   { name: "Code", icon: "code", detail: "Code library" },
@@ -77,6 +79,7 @@ const ICONS: Record<string, ReactNode> = {
   upload: <><path d="M12 16V4m-5 5 5-5 5 5"/><path d="M4 16v4h16v-4"/></>,
   box: <><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="M3 8v9l9 5 9-5V8M12 13v9"/></>,
   arrow: <><path d="M5 12h14M13 6l6 6-6 6"/></>,
+  message: <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>,
 };
 
 function Icon({ name, size = 20 }: { name: string; size?: number }) {
@@ -430,13 +433,22 @@ export default function App() {
             <h1>{title}</h1>
             <p>{section === "Dashboard"
               ? "One private space for the things you want to keep."
-              : `Explore and organize your ${section.toLowerCase()} collection.`}</p>
+              : section === "SMS"
+                ? "Send a text message to any mobile number."
+                : `Explore and organize your ${section.toLowerCase()} collection.`}</p>
           </div>
           <div className="heading-mark"><Icon name="box" size={32}/></div>
         </section>
 
         {section === "Dashboard" && (
           <>
+            <button type="button" className="chat-shortcut" onClick={() => goTo("Chat")}>
+              <span className="collection-icon"><Icon name="video" size={28}/></span>
+              <span><strong>ឆាត និង ហៅវីដេអូ</strong><small>Chat &amp; Video Call</small></span>
+              <Icon name="arrow" size={18}/>
+            </button>
+            <SmsPanel />
+            <div className="section-block">
             <section className="welcome-panel">
               <div>
                 <span className="eyebrow">A PLACE FOR WHAT MATTERS</span>
@@ -446,6 +458,7 @@ export default function App() {
               </div>
               <div className="welcome-art"><Icon name="box" size={76}/><span/><i/></div>
             </section>
+            </div>
             <section className="stats-grid">
               <div className="stat-card"><Icon name="archive"/><span>ALL FILES</span><strong>{totals.files}</strong><small>Items in your library</small></div>
               <div className="stat-card"><Icon name="image"/><span>PHOTOS</span><strong>{totals.photos}</strong><small>Visual memories</small></div>
@@ -582,7 +595,9 @@ export default function App() {
           </section>
         )}
 
-        {section !== "Dashboard" && section !== "Storage" && (
+        {section === "SMS" && <SmsPanel />}
+
+        {section !== "Dashboard" && section !== "Storage" && section !== "SMS" && (
           <section className="section-block content-panel">
             <div className="section-title">
               <div><span className="eyebrow">YOUR COLLECTION</span><h2>{section === "Search" ? "Search all files" : section === "Certificates" ? "Your achievements" : `${section} library`}</h2></div>
