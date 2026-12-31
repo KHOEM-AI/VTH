@@ -211,7 +211,8 @@ export default {
       const last = (await db("SELECT m.id FROM msgs m LEFT JOIN dm d ON d.msg=m.id WHERE m.sender<>?1 AND (d.conv IS NULL OR instr(char(10)||d.conv||char(10), char(10)||?1||char(10))>0) ORDER BY m.id DESC LIMIT 1", name).first())?.id || 0;
       const row = await db("SELECT v FROM kv WHERE k=?", "call:" + name).first();
       const c = row && JSON.parse(row.v);
-      if (!c || now - c.t > 60000) return json({ from: null, last });
+      const recent = async (k) => now - Number((await db("SELECT v FROM kv WHERE k=?", k + name).first())?.v || 0) < 15000;
+      if (!c || now - c.t > 60000) return json({ from: null, last, missed: await recent("missed:"), react: await recent("react:") });
       const nick = await db("SELECT nick FROM nicks WHERE name=?", c.from).first();
       return json({ from: nick?.nick || c.from, id: c.from, video: c.video, t: c.t, last });
     }
@@ -256,7 +257,10 @@ export default {
         const row = await db("SELECT v FROM kv WHERE k=?", "call:" + mine).first();
         if (row && JSON.parse(row.v).from === other) {
           await db("DELETE FROM kv WHERE k=?", "call:" + mine).run();
-          if (b.data.bye) await ringPhones(db, mine, url.origin);
+          if (b.data.bye) {
+            await db("INSERT INTO kv VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=?2", "missed:" + mine, String(now)).run();
+            await ringPhones(db, mine, url.origin);
+          }
         }
       }
       return json({});
@@ -299,6 +303,11 @@ export default {
           : db("INSERT INTO reacts VALUES(?1,?2,?3) ON CONFLICT(msg,name) DO UPDATE SET r=?3", id, name, b.r),
         db("INSERT INTO version VALUES('reacts',1) ON CONFLICT(k) DO UPDATE SET v=v+1"),
       ]);
+      const owner = (await db("SELECT sender FROM msgs WHERE id=?", id).first())?.sender;
+      if (owner && owner !== name && old?.r !== b.r) {
+        await db("INSERT INTO kv VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=?2", "react:" + owner, String(now)).run();
+        await ringPhones(db, owner, url.origin);
+      }
       return json({});
     }
     if (path === "/send" || path === "/upload") {
@@ -336,6 +345,8 @@ export default {
         db("DELETE FROM msgs WHERE id IN (" + IN_CONV + " ORDER BY m.id DESC LIMIT -1 OFFSET ?)", conv, KEEP),
         ...["dm", "reacts", "replies"].map((t) => db("DELETE FROM " + t + " WHERE msg NOT IN (SELECT id FROM msgs)")),
       ]);
+      const to = other ? [other] : (await db("SELECT DISTINCT name FROM push WHERE name<>?1 AND name NOT IN (SELECT name FROM blocks WHERE target=?1)", name).all()).results.map((x) => x.name);
+      await Promise.allSettled(to.map((u) => ringPhones(db, u, url.origin)));
       return json({});
     }
     return json({}, 404);
