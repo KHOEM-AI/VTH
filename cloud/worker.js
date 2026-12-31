@@ -66,8 +66,10 @@ export default {
       if (await limited((reg ? "reg:" : "log:") + ip, reg ? 20 : 300, reg ? 36e5 : 6e5)) return json({ error: "ព្យាយាមច្រើនពេក សូមរង់ចាំបន្តិច" }, 429);
       const id = normId(b.name);
       if (!id) return json({ error: "ដាក់អ៊ីមែល ឬលេខទូរសព្ទឲ្យត្រឹមត្រូវ" }, 400);
-      // once the owner adds the INVITE_CODE secret in Cloudflare, only people who know it can sign up
-      if (reg && env.INVITE_CODE && String(b.invite || "").trim() !== env.INVITE_CODE.trim()) return json({ error: "លេខកូដអញ្ជើញខុស" }, 403);
+      // sign-up is closed until the owner adds the INVITE_CODE secret in Cloudflare
+      const invite = String(env.INVITE_CODE || "").trim();
+      if (reg && !invite) return json({ error: "ការចុះឈ្មោះត្រូវបានបិទ" }, 403);
+      if (reg && String(b.invite || "").trim() !== invite) return json({ error: "លេខកូដអញ្ជើញខុស" }, 403);
       // password guessing: 10 wrong tries from one place, or 50 from anywhere, locks this account's sign-in for 10 minutes
       const tries = [["bad:" + id + ":" + ip, 10], ["bad:" + id, 50]];
       if (!reg) for (const [k, max] of tries) {
