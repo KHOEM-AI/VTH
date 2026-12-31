@@ -103,7 +103,7 @@ public class MainActivity extends Activity {
     String sc = u.getScheme() == null ? "" : u.getScheme();
     if (sc.equals("http")) return h.equals(LOCAL_HOST) || h.equals("localhost");
     if (!sc.equals("https")) return false;
-    return h.equals(PUBLIC_ORIGIN) || h.endsWith(".trycloudflare.com") || h.equals(LOCAL_HOST) || h.equals("localhost");
+    return h.equals(PUBLIC_ORIGIN) || h.equals("vth-chat.khoemaikhoemai.workers.dev") || h.endsWith(".trycloudflare.com") || h.equals(LOCAL_HOST) || h.equals("localhost");
   }
 
   private void setup() {
