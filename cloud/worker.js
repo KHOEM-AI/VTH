@@ -55,10 +55,17 @@ export default {
       if (await limited((reg ? "reg:" : "log:") + ip, reg ? 20 : 300, reg ? 36e5 : 6e5)) return json({ error: "ព្យាយាមច្រើនពេក សូមរង់ចាំបន្តិច" }, 429);
       const id = normId(b.name);
       if (!id) return json({ error: "ដាក់អ៊ីមែល ឬលេខទូរសព្ទឲ្យត្រឹមត្រូវ" }, 400);
+      // once the owner adds the INVITE_CODE secret in Cloudflare, only people who know it can sign up
+      if (reg && env.INVITE_CODE && String(b.invite || "").trim() !== env.INVITE_CODE.trim()) return json({ error: "លេខកូដអញ្ជើញខុស" }, 403);
+      // password guessing: 10 wrong tries from one place, or 50 from anywhere, locks this account's sign-in for 10 minutes
+      const tries = [["bad:" + id + ":" + ip, 10], ["bad:" + id, 50]];
+      if (!reg) for (const [k, max] of tries) {
+        if ((await db("SELECT n FROM limits WHERE k=? AND reset>?", k, now).first())?.n >= max) return json({ error: "password ខុសច្រើនដងពេក សូមរង់ចាំ ១០ នាទី" }, 429);
+      }
       const row = await db("SELECT name FROM ids WHERE id=?", id).first();
       let user;
       if (reg) {
-        if (pw.length < 6) return json({ error: "password យ៉ាងតិច 6 តួ" }, 400);
+        if (pw.length < 8) return json({ error: "password យ៉ាងតិច 8 តួ" }, 400);
         if (row) return json({ error: "គណនីនេះមានរួចហើយ សូមចុច ចូល" }, 409);
         const base = nickOf(id);
         user = base;
@@ -70,7 +77,10 @@ export default {
         ]);
       } else {
         const u = row && await db("SELECT salt,hash FROM users WHERE name=?", row.name).first();
-        if (!u || u.hash !== await hash(pw, u.salt, env.INVITE_PEPPER || "")) return json({ error: "អ៊ីមែល/លេខទូរសព្ទ ឬ password ខុស" }, 401);
+        if (!u || u.hash !== await hash(pw, u.salt, env.INVITE_PEPPER || "")) {
+          for (const [k, max] of tries) await limited(k, max, 6e5);
+          return json({ error: "អ៊ីមែល/លេខទូរសព្ទ ឬ password ខុស" }, 401);
+        }
         user = row.name;
       }
       const t = random(24);
@@ -130,7 +140,10 @@ export default {
     if (path === "/signal") {
       const raw = await req.text();
       if (raw.length > 20000) return json({}, 413);
-      const b = JSON.parse(raw);
+      if (await limited("signal:" + name, 300, 6e4)) return json({}, 429);
+      let b;
+      try { b = JSON.parse(raw); } catch { return json({}, 400); }
+      if (!b?.data) return json({}, 400);
       await db("INSERT INTO signals(dest,sender,data) SELECT name,?,? FROM users WHERE name=?", name, JSON.stringify(b.data), String(b.to)).run();
       return json({});
     }
@@ -158,7 +171,8 @@ export default {
         data = await req.arrayBuffer();
         if (data.byteLength > MAX_FILE) return json({ error: "ធំពេក" }, 413);
       } else {
-        const b = await req.json();
+        const b = await req.json().catch(() => null);
+        if (!b) return json({}, 400);
         if (b.sticker !== undefined) {
           if (!STICKERS.includes(b.sticker)) return json({}, 400);
           type = "sticker"; text = b.sticker;

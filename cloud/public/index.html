@@ -52,7 +52,8 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 #editbar{display:flex;gap:10px;padding:8px 10px 18px;flex:none}#editbar button{flex:1;height:48px;border-radius:24px;background:#22364a;color:#fff}#editbar #editsend{background:#3b82f6}
 </style></head><body>
 <form id="auth" style="position:fixed;inset:0;background:#0b1620;padding:24px;display:none;flex-direction:column;gap:10px;justify-content:center;z-index:9">
-<h2>VTH Chat</h2><input id="u" placeholder="អ៊ីមែល ឬលេខទូរសព្ទ" autocomplete="username" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" style="flex:0"><input id="pw" type="password" placeholder="Password (6 តួ+)" autocomplete="current-password" style="flex:0">
+<h2>VTH Chat</h2><input id="u" placeholder="អ៊ីមែល ឬលេខទូរសព្ទ" autocomplete="username" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" style="flex:0"><input id="pw" type="password" placeholder="Password" autocomplete="current-password" style="flex:0">
+<input id="inv" placeholder="លេខកូដអញ្ជើញ (ពេលចុះឈ្មោះ)" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="flex:0">
 <button>ចូល</button><button type="button" id="reg">ចុះឈ្មោះ</button></form>
 <header><div id="profile"><button id="myav" title="ប្ដូររូបរបស់ខ្ញុំ" aria-label="ប្ដូររូបរបស់ខ្ញុំ"></button><b id="me"></b><button id="out" title="ចាកចេញ" aria-label="ចាកចេញ"></button></div>
 <select id="who" aria-label="អ្នកដែលត្រូវខល"></select><button id="voice" title="ខល" aria-label="ខល"></button><button id="video" title="វីដេអូ" aria-label="វីដេអូ"></button><button id="end" title="បិទការខល" aria-label="បិទការខល"></button></header>
@@ -535,7 +536,7 @@ $("rec").onclick = async () => {
   } catch (err) { alert(err.message); }
 };
 async function auth(path) {
-  const r = await post(path, { name: $("u").value, password: $("pw").value });
+  const r = await post(path, { name: $("u").value, password: $("pw").value, invite: $("inv").value });
   if (!r.ok) alert((await r.json()).error || "មានបញ្ហា");
   else $("pw").value = "";
 }
