@@ -112,7 +112,7 @@ $("bell").onclick = () => {
   if (!quiet && window.Notification?.permission === "default") Notification.requestPermission();
   try { localStorage.setItem("vth-quiet", quiet ? "1" : "0"); } catch {}
   showBell();
-  if (quiet) Object.values(SOUNDS).forEach((a) => a.pause()); else play("chat");
+  if (quiet) { stopTone(); Object.values(SOUNDS).forEach((a) => a.pause()); } else { play("chat"); checkPush(); }
 };
 // incoming call screen: resolves true when accepted
 function ring(from) {
@@ -375,7 +375,8 @@ function takesSignals() {
 // let this phone ring even when the chat is closed
 async function subscribePush() {
   try {
-    if (window.Notification?.permission !== "granted" || !navigator.serviceWorker) return;
+    if (!navigator.serviceWorker || !window.Notification) return "ទូរស័ព្ទ ឬ browser នេះមិនគាំទ្រ";
+    if (Notification.permission !== "granted") return "មិនទាន់អនុញ្ញាតការជូនដំណឹង (Notification)";
     const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
     if (!sub) {
@@ -383,8 +384,9 @@ async function subscribePush() {
       const raw = atob(key.replace(/-/g, "+").replace(/_/g, "/"));
       sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
     }
-    await post("/subscribe", { endpoint: sub.endpoint });
-  } catch (e) { console.log("push", e.message); }
+    const r = await post("/subscribe", { endpoint: sub.endpoint });
+    if (!r.ok) return "server មិនទទួល (" + r.status + ")";
+  } catch (e) { return "បើកមិនបាន៖ " + e.message; }
 }
 document.addEventListener("click", async () => {
   if (!me || window.Notification?.permission !== "default") return;
@@ -394,6 +396,30 @@ document.addEventListener("click", async () => {
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !polling) { clearTimeout(timer); poll(); }
 });
+// tapping the bell on: check and test the notification on this phone
+async function checkPush() {
+  if (window.Notification?.permission === "default") await Notification.requestPermission();
+  const problem = await subscribePush();
+  if (problem) return alert(problem);
+  const r = await post("/testpush", {}).then((x) => x.json()).catch(() => null);
+  alert(r?.sent?.includes(201) ? "✔ បានផ្ញើដំណឹងសាក សូមមើលរបារខាងលើ" : "ផ្ញើដំណឹងមិនបាន៖ " + JSON.stringify(r?.sent));
+}
+// caller's tones: short broken beeps = not there yet, long tone = the other phone is ringing
+let audio, toneTimer;
+function stopTone() { clearInterval(toneTimer); audio?.suspend(); }
+function tone(long) {
+  stopTone();
+  if (quiet) return;
+  audio ||= new AudioContext();
+  audio.resume();
+  const beep = () => {
+    const o = audio.createOscillator(), g = audio.createGain();
+    g.gain.value = 0.15; o.frequency.value = 425; o.connect(g).connect(audio.destination);
+    o.start(); o.stop(audio.currentTime + (long ? 2.5 : 0.2));
+  };
+  beep();
+  toneTimer = setInterval(beep, long ? 3000 : 600);
+}
 async function poll() {
   polling = true;
   const at = chatWith, started = turn;
@@ -478,6 +504,7 @@ async function open(video) {
   $("call").hidden = false;
 }
 function hang() {
+  stopTone();
   pc?.close();
   stream?.getTracks().forEach((t) => t.stop());
   pc = stream = peer = null;
@@ -515,6 +542,7 @@ $("camoff").onclick = () => toggle("video", "camoff", "បិទកាមេរ�
 
 async function onSignal({ from, data }) {
   if (data.offer) {
+    if (!pc) signal({ ringing: true }, from);
     const yes = pc ? false : await ring(from);
     if (yes !== true) {
       // network data of a call that was not answered must not reach the next one
@@ -533,7 +561,8 @@ async function onSignal({ from, data }) {
     if (pc?.remoteDescription && from === peer) await pc.addIceCandidate(data.ice);
     else waiting.push({ from, ice: data.ice });
   } else if (from !== peer) return;
-  else if (data.answer) { await pc.setRemoteDescription(data.answer); await flush(); }
+  else if (data.ringing) { if (!pc.remoteDescription) tone(true); }
+  else if (data.answer) { stopTone(); await pc.setRemoteDescription(data.answer); await flush(); }
   else if (data.bye) hang();
 }
 
@@ -547,6 +576,7 @@ async function call(video) {
     const sent = await signal({ offer: pc.localDescription, video });
     if (!sent.ok) throw new Error("ផ្ញើការខលមិនបាន (" + sent.status + ")");
     const mine = pc;
+    if (!mine.remoteDescription) tone(false);
     setTimeout(() => { if (pc === mine && !mine.remoteDescription) { signal({ bye: true }); hang(); alert("គ្មានអ្នកទទួល"); } }, 60000);
   } catch (err) { alert(err.message); hang(); }
 }

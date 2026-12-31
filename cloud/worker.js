@@ -68,12 +68,14 @@ async function ringPhones(db, dest, origin) {
   if (!subs.length) return;
   const { jwk, key } = await vapid(db);
   const signer = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
-  await Promise.allSettled(subs.map(async ({ endpoint }) => {
+  const done = await Promise.allSettled(subs.map(async ({ endpoint }) => {
     const data = b64(JSON.stringify({ typ: "JWT", alg: "ES256" })) + "." + b64(JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 3600, sub: origin }));
     const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, signer, new TextEncoder().encode(data));
     const r = await fetch(endpoint, { method: "POST", headers: { TTL: "60", Urgency: "high", Authorization: "vapid t=" + data + "." + b64(sig) + ", k=" + key } });
     if (r.status === 404 || r.status === 410) await db("DELETE FROM push WHERE endpoint=?", endpoint).run();
+    return r.status;
   }));
+  return done.map((x) => x.value ?? String(x.reason?.message));
 }
 
 export default {
@@ -198,12 +200,18 @@ export default {
       return new Response(Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0)), { headers: { "Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=31536000" } });
     }
     if (path === "/pushkey") return json({ key: (await vapid(db)).key });
+    if (path === "/testpush" && req.method === "POST") {
+      await db("INSERT INTO kv VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=?2", "test:" + name, String(now)).run();
+      return json({ sent: await ringPhones(db, name, url.origin) || [] });
+    }
     if (path === "/caller") {
+      const test = await db("SELECT v FROM kv WHERE k=?", "test:" + name).first();
+      if (test && now - Number(test.v) < 30000) return json({ test: true });
       const row = await db("SELECT v FROM kv WHERE k=?", "call:" + name).first();
       const c = row && JSON.parse(row.v);
       if (!c || now - c.t > 60000) return json({ from: null });
       const nick = await db("SELECT nick FROM nicks WHERE name=?", c.from).first();
-      return json({ from: nick?.nick || c.from, video: c.video });
+      return json({ from: nick?.nick || c.from, id: c.from, video: c.video });
     }
     if (path === "/subscribe" && req.method === "POST") {
       const endpoint = String((await req.json().catch(() => ({}))).endpoint || "");
