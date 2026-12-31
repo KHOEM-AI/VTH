@@ -82,6 +82,14 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 <script>
 const $ = (id) => document.getElementById(id);
 const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+let nicks = {};
+const dn = (u) => nicks[u] || u;
+// notices while the page is open but not on screen
+navigator.serviceWorker?.register("/sw.js").catch(() => {});
+function notice(title, body) {
+  if (!document.hidden || quiet || window.Notification?.permission !== "granted") return;
+  navigator.serviceWorker?.ready.then((r) => r.showNotification(title, { body, tag: "chat", renotify: true, vibrate: [200, 100, 200] })).catch(() => {});
+}
 let me, pc, peer, stream, waiting = [], queue = Promise.resolve(), rec;
 // sounds: our own short beats in /sounds
 const SOUNDS = {};
@@ -102,6 +110,7 @@ function showBell() { $("bell").textContent = quiet ? "🔕" : "🔔"; }
 showBell();
 $("bell").onclick = () => {
   quiet = !quiet;
+  if (!quiet && window.Notification?.permission === "default") Notification.requestPermission();
   try { localStorage.setItem("vth-quiet", quiet ? "1" : "0"); } catch {}
   showBell();
   if (quiet) Object.values(SOUNDS).forEach((a) => a.pause()); else play("chat");
@@ -112,7 +121,7 @@ function ring(from) {
     const end = (yes, gone) => { clearTimeout(timeout); SOUNDS.call.pause(); $("ring").hidden = true; ringing = null; answer(gone ? "gone" : yes); };
     const timeout = setTimeout(() => end(false), 40000);
     ringing = { from, cancel: () => end(false, true) };
-    $("ringname").textContent = "📞 " + from + " កំពុងខល";
+    $("ringname").textContent = "📞 " + dn(from) + " កំពុងខល";
     $("ring").hidden = false;
     $("accept").onclick = () => end(true);
     $("decline").onclick = () => end(false);
@@ -224,7 +233,7 @@ function showReactions(row) {
     b.className = mine[me] === k ? "on" : "";
     b.innerHTML = sticker(k);
     b.append(String(count[k]));
-    b.title = Object.keys(mine).filter((n) => mine[n] === k).join(", ");
+    b.title = Object.keys(mine).filter((n) => mine[n] === k).map(dn).join(", ");
     b.onclick = (e) => { e.stopPropagation(); post("/react", { id: Number(row.dataset.id), r: k }); };
     return b;
   }));
@@ -254,7 +263,7 @@ function showMe() {
 function add(m) {
   const row = document.createElement("div"), p = document.createElement("p"), who = document.createElement("b"), text = document.createElement("span");
   row.className = m.from === me ? "row mine" : "row";
-  who.textContent = m.from; text.textContent = m.text || "";
+  who.textContent = dn(m.from); who.dataset.nick = m.from; text.textContent = m.text || "";
   row.dataset.id = m.id;
   if ((!m.type || m.type === "application/octet-stream") && m.text) row.dataset.text = m.text;
   if (m.type === "sticker" && STICKERS[m.text]) { text.innerHTML = sticker(m.text); text.firstChild.classList.add("big"); }
@@ -263,7 +272,7 @@ function add(m) {
   if (m.reply) {
     const q = document.createElement("small");
     q.className = "quote"; q.dataset.id = m.reply;
-    q.textContent = "↩ " + m.rfrom + ": " + (m.rtext || "ឯកសារ / រូប / សំឡេង");
+    q.textContent = "↩ " + dn(m.rfrom) + ": " + (m.rtext || "ឯកសារ / រូប / សំឡេង");
     p.append(q);
   }
   p.append(text);
@@ -324,7 +333,7 @@ function showChats(d) {
   const read = seen();
   if (chatWith && d.convs[chatWith]) { read[chatWith] = d.convs[chatWith]; seen(read); }
   const names = [...d.users].sort((a, b) => (d.convs[b] || 0) - (d.convs[a] || 0));
-  const labels = [["", "បន្ទប់រួម"], ...names.map((n) => [n, (d.online.includes(n) ? "🟢 " : "") + n + ((d.convs[n] || 0) > (read[n] || 0) ? " •ថ្មី" : "")])];
+  const labels = [["", "បន្ទប់រួម"], ...names.map((n) => [n, (d.online.includes(n) ? "🟢 " : "") + dn(n) + ((d.convs[n] || 0) > (read[n] || 0) ? " •ថ្មី" : "")])];
   const key = JSON.stringify([labels, chatWith]);
   if (key === chatsKey) return;
   chatsKey = key;
@@ -338,7 +347,7 @@ function showChats(d) {
 }
 function showDm() {
   $("dmbar").hidden = !chatWith;
-  $("dmname").textContent = "🔒 ឆាតឯកជន៖ " + chatWith;
+  $("dmname").textContent = "🔒 ឆាតឯកជន៖ " + dn(chatWith);
   $("block").textContent = blocked.includes(chatWith) ? "ឈប់ Block" : "Block";
 }
 $("block").onclick = async () => {
@@ -364,13 +373,21 @@ async function poll() {
     $("auth").style.display = "none";
     const d = await r.json();
     const newMe = me !== d.name, changed = JSON.stringify(avatars) !== JSON.stringify(d.avatars || {});
-    me = d.name; $("me").textContent = me;
+    const renamed = JSON.stringify(nicks) !== JSON.stringify(d.nicks || {});
+    nicks = d.nicks || {};
+    me = d.name; $("me").textContent = dn(me) + " ✏️";
+    if (renamed) { document.querySelectorAll("[data-nick]").forEach((el) => { el.textContent = dn(el.dataset.nick); }); $("who").replaceChildren(); }
     avatars = d.avatars || {};
     if (newMe || changed) { showMe(); document.querySelectorAll("#log .av").forEach(paint); }
     // signals below are always handled; messages only if the person is still in the same conversation
     switched = started !== turn;
     if (!switched) {
-      if (rv !== -1 && d.messages.some((m) => m.from !== d.name)) play(at ? "private" : "chat");
+      const news = rv !== -1 && d.messages.filter((m) => m.from !== d.name);
+      if (news && news.length) {
+        const m = news[news.length - 1];
+        play(at ? "private" : "chat"); navigator.vibrate?.(200);
+        notice(dn(m.from), m.type ? "ផ្ញើរូប សំឡេង ឬឯកសារ" : m.text);
+      }
       rv = d.rv;
       dv = d.dv;
       if (d.ids) {
@@ -383,7 +400,7 @@ async function poll() {
       d.messages.forEach((m) => { since = m.id; add(m); });
       if (d.reactions) document.querySelectorAll("#log .row").forEach(showReactions);
       // a private message in a chat that is not open
-      if (known && Object.keys(d.convs).some((n) => n !== chatWith && d.convs[n] > (known[n] || 0))) play("private");
+      if (known && Object.keys(d.convs).some((n) => n !== chatWith && d.convs[n] > (known[n] || 0))) { play("private"); notice("សារឯកជន", "មានសារថ្មី"); }
       known = d.convs;
       blocked = d.blocked;
       showChats(d);
@@ -392,7 +409,7 @@ async function poll() {
     const names = d.online.filter((n) => n !== me);
     if (!$("who").options.length || names.join() !== [...$("who").options].map((o) => o.value).filter(Boolean).join()) {
       const old = $("who").value;
-      $("who").replaceChildren(...(names.length ? names.map((n) => new Option(n)) : [new Option("គ្មានអ្នកអនឡាញ", "")]));
+      $("who").replaceChildren(...(names.length ? names.map((n) => new Option(dn(n), n)) : [new Option("គ្មានអ្នកអនឡាញ", "")]));
       if (names.includes(old)) $("who").value = old;
     }
     // stop ringing at once if the caller gives up
@@ -802,5 +819,11 @@ async function auth(path) {
 }
 $("auth").onsubmit = (e) => { e.preventDefault(); auth("/login"); };
 $("reg").onclick = () => auth("/register");
+$("me").onclick = async () => {
+  const nick = prompt("ដាក់ឈ្មោះដែលចង់បាន (ខ្មែរ ឬអង់គ្លេស)", dn(me))?.trim();
+  if (!nick) return;
+  const r = await post("/nick", { nick });
+  if (!r.ok) alert((await r.json()).error || "មិនបាន");
+};
 </script></body></html>
 

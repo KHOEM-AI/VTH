@@ -5,6 +5,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS signals(id INTEGER PRIMARY KEY AUTOINCREMENT, dest TEXT, sender TEXT, data TEXT)",
   "CREATE TABLE IF NOT EXISTS seen(name TEXT PRIMARY KEY, t INTEGER)",
   "CREATE TABLE IF NOT EXISTS ids(id TEXT PRIMARY KEY, name TEXT)",
+  "CREATE TABLE IF NOT EXISTS nicks(name TEXT PRIMARY KEY, nick TEXT)",
   "CREATE TABLE IF NOT EXISTS limits(k TEXT PRIMARY KEY, n INTEGER, reset INTEGER)",
   "CREATE TABLE IF NOT EXISTS avatars(name TEXT PRIMARY KEY, v INTEGER, data TEXT)",
   "CREATE TABLE IF NOT EXISTS reacts(msg INTEGER, name TEXT, r TEXT, PRIMARY KEY(msg, name))",
@@ -104,6 +105,18 @@ export default {
     const isUser = async (u) => u !== name && !!await db("SELECT 1 FROM users WHERE name=?", u).first();
     const blocked = async (u) => !!await db("SELECT 1 FROM blocks WHERE (name=?1 AND target=?2) OR (name=?2 AND target=?1)", name, u).first();
 
+    if (req.method === "POST" && path === "/nick") {
+      const b = await req.json().catch(() => ({}));
+      const nick = String(b.nick || "").normalize("NFC").trim();
+      if (!/^[\p{L}\p{M}\p{N}_ \u200b-]{2,30}$/u.test(nick)) return json({ error: "ឈ្មោះ 2-30 តួ (អក្សរ ឬលេខ)" }, 400);
+      if (await limited("nick:" + name, 10, 6e5)) return json({ error: "ប្ដូរញឹកពេក សូមរង់ចាំ" }, 429);
+      // nobody may take another person's name
+      const low = nick.toLowerCase();
+      const all = (await db("SELECT name, name AS n FROM users UNION ALL SELECT name, nick AS n FROM nicks").all()).results;
+      if (all.some((x) => x.name !== name && x.n.toLowerCase() === low)) return json({ error: "ឈ្មោះនេះមានគេប្រើហើយ" }, 409);
+      await db("INSERT INTO nicks VALUES(?1,?2) ON CONFLICT(name) DO UPDATE SET nick=?2", name, nick).run();
+      return json({});
+    }
     if (path === "/poll") {
       await db("INSERT INTO seen VALUES(?1,?2) ON CONFLICT(name) DO UPDATE SET t=?2 WHERE t<?3", name, now, now - 20000).run();
       const after = Number(url.searchParams.get("after")) || 0;
@@ -132,8 +145,9 @@ export default {
         db("SELECT conv, MAX(msg) AS last FROM dm WHERE instr(char(10)||conv||char(10), char(10)||?||char(10))>0 GROUP BY conv", name),
         db("SELECT target FROM blocks WHERE name=?", name),
       ]);
+      const nicks = Object.fromEntries((await db("SELECT name, nick FROM nicks").all()).results.map((x) => [x.name, x.nick]));
       return json({
-        with: other, users: users.results.map((u) => u.name), blocked: mine.results.map((b) => b.target),
+        nicks, with: other, users: users.results.map((u) => u.name), blocked: mine.results.map((b) => b.target),
         convs: Object.fromEntries(convs.results.map((c) => [c.conv.split("\n").find((n) => n !== name), c.last])),
         dv, ids, rv, reactions, name, messages: messages.results, online: online.results.map((r) => r.name),
         avatars: Object.fromEntries(avatars.results.map((a) => [a.name, a.v])),
