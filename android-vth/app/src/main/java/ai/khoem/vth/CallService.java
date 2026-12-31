@@ -29,7 +29,7 @@ public class CallService extends Service {
 
   @Override public int onStartCommand(Intent i, int flags, int id) {
     NotificationManager nm = getSystemService(NotificationManager.class);
-    nm.createNotificationChannel(new NotificationChannel("wait", "រង់ចាំខល", NotificationManager.IMPORTANCE_MIN));
+    nm.createNotificationChannel(new NotificationChannel("status", "ស្ថានភាព", NotificationManager.IMPORTANCE_LOW));
     nm.createNotificationChannel(new NotificationChannel("msg", "សារថ្មី", NotificationManager.IMPORTANCE_HIGH));
     NotificationChannel call = new NotificationChannel("call", "ខលចូល", NotificationManager.IMPORTANCE_HIGH);
     call.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
@@ -38,7 +38,7 @@ public class CallService extends Service {
     call.setVibrationPattern(new long[] { 0, 700, 500, 700, 500 });
     call.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
     nm.createNotificationChannel(call);
-    Notification n = build("wait", "រង់ចាំខល", false).setOngoing(true).build();
+    Notification n = build("status", "រង់ចាំខល", false).setOngoing(true).build();
     if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
     else startForeground(1, n);
     if (!running) {
@@ -71,7 +71,9 @@ public class CallService extends Service {
       try {
         String cookie = CookieManager.getInstance().getCookie(CHAT);
         HttpURLConnection c = open("caller", cookie);
-        if (c.getResponseCode() == 200) {
+        int code = c.getResponseCode();
+        status(code == 200 ? "✔ ភ្ជាប់បាន" : code == 401 ? "✘ មិនទាន់ចូលគណនី" : "✘ server " + code);
+        if (code == 200) {
           ByteArrayOutputStream out = new ByteArrayOutputStream();
           try (InputStream in = c.getInputStream()) {
             byte[] buf = new byte[1024];
@@ -101,11 +103,18 @@ public class CallService extends Service {
           }
         } else wait = 30000;
         c.disconnect();
-      } catch (Exception ignore) {
+      } catch (Exception e) {
+        status("✘ " + e.getClass().getSimpleName());
         wait = 15000;
       }
       try { Thread.sleep(wait); } catch (InterruptedException e) { return; }
     }
+  }
+
+  private void status(String text) {
+    String at = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date());
+    getSystemService(NotificationManager.class).notify(1, build("status", "រង់ចាំខល " + text, false)
+        .setContentText("ពិនិត្យចុងក្រោយ " + at).setOngoing(true).setOnlyAlertOnce(true).build());
   }
 
   private HttpURLConnection open(String path, String cookie) throws Exception {
