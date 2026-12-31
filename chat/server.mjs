@@ -223,17 +223,6 @@ http.createServer((req, res) => {
         save();
         return json(res, 200, {});
       }
-      if (url.pathname === "/react") {
-        const m = history.find((x) => x.id === b.id);
-        if (!m || !canSee(m, name) || (m.to && blocked(m.from, m.to))) return json(res, 404, {});
-        if (!["like", "dislike", "love", "pity", "sad"].includes(b.r)) return json(res, 400, {});
-        if (limited("react:" + name, 60, 6e4)) return json(res, 429, {});
-        const r = new Map(Object.entries(m.r || {}));
-        if (r.get(name) === b.r) r.delete(name); else r.set(name, b.r);
-        m.r = Object.fromEntries(r);
-        save();
-        return json(res, 200, {});
-      }
       if (url.pathname === "/send") {
         if (limited("send:" + name, 30, 6e4)) return json(res, 429, { error: "ផ្ញើញឹកពេក" });
         const to = b.to ? String(b.to) : undefined, group = b.group ? String(b.group) : undefined;
