@@ -125,7 +125,7 @@ export default {
       const conv = convOf(name, other);
       const [messages, signals, online, avatars] = await env.DB.batch([
         db("SELECT m.id, m.sender AS \"from\", m.text, m.type, length(m.data) AS size, o.id AS reply, o.sender AS rfrom, substr(o.text,1,80) AS rtext FROM msgs m LEFT JOIN replies r ON r.msg=m.id LEFT JOIN msgs o ON o.id=r.target LEFT JOIN dm d ON d.msg=m.id WHERE m.id>? AND COALESCE(d.conv,'')=? ORDER BY m.id", after, conv),
-        db("DELETE FROM signals WHERE dest=? RETURNING id, sender, data", name),
+        db("DELETE FROM signals WHERE dest=? AND 1=? RETURNING id, sender, data", name, url.searchParams.get("sig") === "0" ? 0 : 1),
         db("SELECT name FROM seen WHERE t>?", now - 45000),
         db("SELECT name, v FROM avatars"),
       ]);
