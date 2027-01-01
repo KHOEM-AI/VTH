@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="km"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VTH Password</title>
+<style>body{background:#0b1620;color:#eee;font-family:sans-serif;padding:16px}input,button{box-sizing:border-box;width:100%;font-size:16px;padding:12px;margin:5px 0}a{color:#7cc4ff}</style>
+<a href="/">← ឆាត</a>
+<p id="msg"></p>
+<h3>ភ្លេច password</h3>
+<input id="id" placeholder="អ៊ីមែល ឬលេខទូរសព្ទ"><input id="code" placeholder="លេខកូដសង្គ្រោះ"><input id="npw" type="password" placeholder="password ថ្មី (8 តួ+)"><button id="reset">ប្ដូរ password</button>
+<h3>បង្កើតលេខកូដសង្គ្រោះ (ត្រូវចូលគណនីសិន)</h3>
+<input id="pw" type="password" placeholder="password បច្ចុប្បន្ន"><button id="make">បង្កើត</button>
+<script>
+const $ = (i) => document.getElementById(i);
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) $("msg").textContent = d.error || (r.status === 401 ? "សូមចូលគណនីសិន" : "មានបញ្ហា");
+  return r.ok && d;
+}
+$("reset").onclick = async () => { if (await post("/pw-reset", { id: $("id").value, code: $("code").value, password: $("npw").value })) $("msg").textContent = "✔ បានប្ដូរ សូមចូលម្ដងទៀត"; };
+$("make").onclick = async () => { const d = await post("/pw-code", { password: $("pw").value }); if (d) $("msg").textContent = "ចម្លងទុក (ប្រើបានម្ដង)៖ " + d.code; };
+</script></html>

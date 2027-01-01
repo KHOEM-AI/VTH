@@ -22,6 +22,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS dm(msg INTEGER PRIMARY KEY, conv TEXT)",
   "CREATE TABLE IF NOT EXISTS blocks(name TEXT, target TEXT, PRIMARY KEY(name, target))",
   "CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, target TEXT, t INTEGER)",
+  "CREATE TABLE IF NOT EXISTS recovery(name TEXT PRIMARY KEY, hash TEXT)",
 ];
 // keys of the drawings in public/stickers.js
 const STICKERS = ["like", "dislike", "heart", "hearts", "broken", "love", "smitten", "kiss", "ok", "clap", "handshake", "couple"];
@@ -176,7 +177,32 @@ export default {
       await db("INSERT INTO sessions VALUES(?,?,?)", t, user, now + 365 * 864e5).run();
       return json({ name: user }, 200, { "Set-Cookie": `s=${t}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=31536000` });
     }
+    const sha = async (s) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+    if (req.method === "POST" && path === "/pw-reset") {
+      const b = await req.json().catch(() => ({})), id = normId(b.id), pw = String(b.password || "").slice(0, 200);
+      if (await limited("reset:" + (req.headers.get("cf-connecting-ip") || ""), 10, 36e5) || await limited("reset:" + id, 20, 36e5)) return json({ error: "ព្យាយាមច្រើនពេក សូមរង់ចាំ" }, 429);
+      if (pw.length < 8) return json({ error: "password យ៉ាងតិច 8 តួ" }, 400);
+      const who = (await db("SELECT name FROM ids WHERE id=?", id).first())?.name || "";
+      const used = await db("DELETE FROM recovery WHERE name=? AND hash=? RETURNING name", who, await sha(String(b.code || "").trim().toLowerCase())).first();
+      if (!used) return json({ error: "ព័ត៌មាន ឬលេខកូដមិនត្រឹមត្រូវ" }, 403);
+      const salt = random(16);
+      await env.DB.batch([
+        db("UPDATE users SET salt=?, hash=? WHERE name=?", salt, await hash(pw, salt, env.INVITE_PEPPER || ""), who),
+        db("DELETE FROM sessions WHERE name=?", who), db("DELETE FROM push WHERE name=?", who),
+        db("DELETE FROM fcm WHERE name=?", who), db("DELETE FROM limits WHERE k=?", "bad:" + id),
+      ]);
+      return json({});
+    }
     if (!name) return json({}, 401);
+    if (req.method === "POST" && path === "/pw-code") {
+      const b = await req.json().catch(() => ({}));
+      if (await limited("code:" + name, 5, 6e5)) return json({ error: "ព្យាយាមច្រើនពេក សូមរង់ចាំ" }, 429);
+      const u = await db("SELECT salt,hash FROM users WHERE name=?", name).first();
+      if (!u || u.hash !== await hash(String(b.password || "").slice(0, 200), u.salt, env.INVITE_PEPPER || "")) return json({ error: "password ខុស" }, 403);
+      const code = random(16);
+      await db("INSERT OR REPLACE INTO recovery VALUES(?,?)", name, await sha(code)).run();
+      return json({ code });
+    }
     const hidden = async (id) => {
       const d = await db("SELECT conv FROM dm WHERE msg=?", id).first();
       return !!d && !d.conv.split("\n").includes(name);
@@ -279,7 +305,7 @@ export default {
     }
     if (path === "/ice") return json([{ urls: "stun:stun.l.google.com:19302" }, ...JSON.parse(env.TURN || "[]")]);
     if (path.startsWith("/backup/")) {
-      const QUOTA = 500 * 1048576, id = url.searchParams.get("id") || "", n = Number(url.searchParams.get("n"));
+      const QUOTA = 50 * 1048576, id = url.searchParams.get("id") || "", n = Number(url.searchParams.get("n"));
       const used = async () => (await db("SELECT COALESCE(SUM(LENGTH(data)),0) s FROM bk_parts WHERE name=?", name).first()).s;
       if (path === "/backup/list") {
         const items = (await db("SELECT id,meta,size,parts,t FROM bk_items WHERE name=? ORDER BY t DESC", name).all()).results;
@@ -293,13 +319,13 @@ export default {
       if (path === "/backup/key") {
         const t = await req.text();
         if (t.length > 2000) return json({}, 413);
-        await db("INSERT OR IGNORE INTO bk_key VALUES(?,?)", name, t).run();
+        if (!(await db("INSERT OR IGNORE INTO bk_key VALUES(?,?)", name, t).run()).meta.changes) return json({ error: "មាន password Backup រួចហើយ សូមចុច បើក ម្ដងទៀត" }, 409);
         return json({});
       }
       if (path === "/backup/part") {
         const data = await req.arrayBuffer();
         if (!/^[a-f0-9]{64}$/.test(id) || !Number.isInteger(n) || n < 0 || n > 30 || data.byteLength > 1000028) return json({}, 400);
-        if (await used() + data.byteLength > QUOTA) return json({ error: "ពេញហើយ (500 MB)" }, 413);
+        if (await used() + data.byteLength > QUOTA) return json({ error: "ពេញហើយ (50 MB)" }, 413);
         await db("INSERT OR REPLACE INTO bk_parts VALUES(?,?,?,?)", name, id, n, data).run();
         return json({});
       }
