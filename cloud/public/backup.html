@@ -19,6 +19,7 @@ ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#
 <input id="hq" placeholder="ស្វែងរកក្នុងប្រវត្តិ"><ul id="hl" style="white-space:pre-wrap"></ul>
 <ul id="ml"></ul>
 <input id="q" placeholder="ស្វែងរកឈ្មោះ ឬកាលបរិច្ឆេទ"><ul id="list"></ul></div>
+<script src="/tg.js"></script>
 <script>
 const $ = (id) => document.getElementById(id), enc = new TextEncoder(), dec = new TextDecoder();
 const PART = 1000000, MAX = 25 * 1024 * 1024, app = window.VTHApp;
@@ -251,19 +252,8 @@ $("tgfile").onchange = () => {
   if (!f) return;
   run(async () => {
     const data = JSON.parse(await f.text());
-    const chats = data.messages ? [data] : (data.chats?.list || []);
-    if (!chats.length) throw new Error("result.json មិនត្រូវទម្រង់");
-    const txt = (t) => Array.isArray(t) ? t.map((x) => typeof x === "string" ? x : x.text || "").join("") : (t || "");
     let n = 0;
-    for (const c of chats) {
-      const cid = String(c.id ?? c.name ?? "chat");
-      const out = (c.messages || []).filter((m) => m.type === "message" && (txt(m.text) || m.photo || m.file)).map((m) => ({
-        app: "telegram", conversation_id: cid, conversation_name: c.name || "ឆាត",
-        message_id: m.id, from: m.from || "?", text: txt(m.text), timestamp: m.date || "",
-        type: m.photo ? "image" : m.file ? "file" : "text",
-        media_files: [m.photo, m.file].filter(Boolean),
-        reply_to: m.reply_to_message_id ?? null, metadata: { edited: m.edited ?? null },
-      }));
+    for (const { cid, out } of vthTg(data)) {
       if (!out.length) continue;
       const name = "import-tg-" + cid.replace(/[^\p{L}\p{M}\p{N}_-]/gu, "_").slice(0, 60) + ".json";
       const prev = items.filter((i) => i.name === name).sort((a, b) => b.t - a.t)[0];
