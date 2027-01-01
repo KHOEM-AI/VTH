@@ -6,6 +6,6 @@ dependencies { implementation "com.google.firebase:firebase-messaging:24.0.0" }
 android {
   namespace "ai.khoem.vth"
   compileSdk 34
-  defaultConfig { applicationId "ai.khoem.vth"; minSdk 26; targetSdk 34; versionCode 6; versionName "1.5" }
+  defaultConfig { applicationId "ai.khoem.vth"; minSdk 26; targetSdk 34; versionCode 7; versionName "1.6" }
 }
 // Firebase Messaging is the only library: the app is otherwise only a window (WebView) around the VTH page.

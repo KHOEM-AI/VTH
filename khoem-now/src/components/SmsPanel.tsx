@@ -1,19 +1,29 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-/** SMS by phone number. The message opens in the phone's own SMS app, so it works
- *  with every mobile network and needs no server. Saved numbers stay on this device only. */
+/** Calls and SMS by phone number. Inside the Android app both happen there (SIM choice,
+ *  contacts, send status); in a browser the phone's own apps open. Data stays on this device. */
 
 type Contact = { name: string; phone: string };
+type Log = { phone: string; text: string; state: string; at: number };
 
 const KEY = "vth-sms-contacts";
+const LOG_KEY = "vth-sms-log";
 const CHAT_URL = "https://vth-chat.khoemaikhoemai.workers.dev/";
 
-function loadContacts(): Contact[] {
+function load<T>(key: string): T[] {
   try {
-    const list = JSON.parse(localStorage.getItem(KEY) || "[]");
+    const list = JSON.parse(localStorage.getItem(key) || "[]");
     return Array.isArray(list) ? list.filter((c) => c && typeof c.phone === "string") : [];
   } catch {
     return [];
+  }
+}
+
+function keep(key: string, list: unknown[]) {
+  try {
+    localStorage.setItem(key, JSON.stringify(list));
+  } catch {
+    /* storage blocked: the list lasts until the page is closed */
   }
 }
 
@@ -30,20 +40,31 @@ export default function SmsPanel() {
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
   const [message, setMessage] = useState("");
-  const [contacts, setContacts] = useState<Contact[]>(loadContacts);
+  const [contacts, setContacts] = useState<Contact[]>(() => load<Contact>(KEY));
+  const [logs, setLogs] = useState<Log[]>(() => load<Log>(LOG_KEY));
 
-  const number = cleanPhone(phone);
   // present only inside the Android app
   const app = (window as any).VTHApp;
+  const number = cleanPhone(phone);
   const smsHref = number ? `sms:${number}${message ? `?body=${encodeURIComponent(message)}` : ""}` : undefined;
+
+  useEffect(() => {
+    const w = window as any;
+    const add = (p: string, text: string, state: string) =>
+      setLogs((old) => {
+        const next = [{ phone: p, text, state, at: Date.now() }, ...old].slice(0, 30);
+        keep(LOG_KEY, next);
+        return next;
+      });
+    w.vthContact = (n: string, p: string) => { setPhone(p); setName(n); };
+    w.vthCalled = (p: string) => add(p, "", "បានហៅ");
+    w.vthSms = (p: string, text: string, ok: boolean) => add(p, text, ok ? "✔ ផ្ញើចេញហើយ" : "✘ ផ្ញើមិនបាន");
+    return () => { delete w.vthContact; delete w.vthCalled; delete w.vthSms; };
+  }, []);
 
   function store(next: Contact[]) {
     setContacts(next);
-    try {
-      localStorage.setItem(KEY, JSON.stringify(next));
-    } catch {
-      /* storage blocked: the list lasts until the page is closed */
-    }
+    keep(KEY, next);
   }
 
   function save() {
@@ -57,10 +78,26 @@ export default function SmsPanel() {
     store(contacts.filter((c) => c.phone !== contact.phone));
   }
 
+  function backup() {
+    const text = contacts.map((c) => `${c.name},${c.phone}`).join("\n");
+    if (app?.shareText) app.shareText(text);
+    else setMessage(text);
+  }
+
+  function restore() {
+    const found = message.split("\n").map((line) => {
+      const at = line.lastIndexOf(",");
+      return { name: line.slice(0, at).trim(), phone: at < 0 ? "" : cleanPhone(line.slice(at + 1)) };
+    }).filter((c) => c.phone);
+    if (!found.length) { window.alert("បិទភ្ជាប់បញ្ជីក្នុងប្រអប់សារសិន (ឈ្មោះ,លេខ)"); return; }
+    store([...found, ...contacts.filter((c) => !found.some((f) => f.phone === c.phone))]);
+    setMessage("");
+  }
+
   return (
     <section className="section-block sms-panel">
       <div className="section-title">
-        <div><span className="eyebrow">SMS · ALL NETWORKS</span><h2>ផ្ញើសារ SMS</h2></div>
+        <div><span className="eyebrow">PHONE · SMS</span><h2>ខល និង SMS</h2></div>
       </div>
 
       <label className="sms-field">
@@ -68,6 +105,17 @@ export default function SmsPanel() {
         <input type="tel" inputMode="tel" autoComplete="tel" value={phone} placeholder="012 345 678"
           onChange={(e) => setPhone(e.target.value)} />
       </label>
+
+      <div className="sms-pad">
+        {["1", "2", "3", "4", "5", "6", "7", "8", "9", "+", "0"].map((k) => (
+          <button type="button" className="sms-button" key={k} onClick={() => setPhone((p) => p + k)}>{k}</button>
+        ))}
+        <button type="button" className="sms-button" aria-label="Delete digit" onClick={() => setPhone((p) => p.slice(0, -1))}>⌫</button>
+      </div>
+      {app?.pickContact && (
+        <button type="button" className="sms-button sms-wide" onClick={() => app.pickContact()}>រើសពីទំនាក់ទំនង</button>
+      )}
+
       <label className="sms-field">
         <span>សារ · Message</span>
         <textarea rows={3} value={message} placeholder="សរសេរសារនៅទីនេះ…" onChange={(e) => setMessage(e.target.value)} />
@@ -81,7 +129,7 @@ export default function SmsPanel() {
         <button type="button" className="sms-button" onClick={() => setMessage(`សូមចូលមកឆាតជាមួយខ្ញុំ៖ ${CHAT_URL}`)}>អញ្ជើញមកឆាត</button>
       </div>
       <p className="sms-note">
-        {phone && !number ? "លេខមិនត្រឹមត្រូវ។" : app?.sendSms ? "ផ្ញើ និងហៅចេញពីកម្មវិធីនេះ។ ថ្លៃគិតតាមស៊ីមរបស់អ្នក។" : "បើកកម្មវិធីសាររបស់ទូរសព្ទ រួចចុច Send។ ថ្លៃ SMS គិតតាមស៊ីមរបស់អ្នក។"}
+        {phone && !number ? "លេខមិនត្រឹមត្រូវ។" : "ថ្លៃខល និង SMS គិតតាមស៊ីមរបស់អ្នក។"}
       </p>
 
       <div className="sms-save">
@@ -97,6 +145,24 @@ export default function SmsPanel() {
                 <strong>{c.name}</strong><small>{c.phone}</small>
               </button>
               <button type="button" className="sms-remove" onClick={() => remove(c)} aria-label={`Delete ${c.name}`}>✕</button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="sms-actions sms-backup">
+        <button type="button" className="sms-button" onClick={backup} disabled={!contacts.length}>បម្រុងបញ្ជីលេខ</button>
+        <button type="button" className="sms-button" onClick={restore}>ដាក់បញ្ជីវិញ</button>
+      </div>
+
+      {logs.length > 0 && (
+        <ul className="sms-contacts">
+          {logs.map((l) => (
+            <li key={l.at}>
+              <button type="button" className="sms-contact" onClick={() => { setPhone(l.phone); if (l.text) setMessage(l.text); }}>
+                <strong>{contacts.find((c) => c.phone === l.phone)?.name || l.phone}{l.text ? ` · ${l.text}` : ""}</strong>
+                <small>{l.state} {new Date(l.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small>
+              </button>
             </li>
           ))}
         </ul>

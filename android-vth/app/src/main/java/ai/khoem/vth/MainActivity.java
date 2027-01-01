@@ -39,6 +39,7 @@ import java.net.Socket;
 import java.net.URL;
 import java.net.URLConnection;
 import java.util.regex.Pattern;
+import org.json.JSONObject;
 
 /**
  * VTH as an app: a full-screen window around the VTH page.
@@ -202,7 +203,9 @@ public class MainActivity extends Activity {
 
   @Override
   protected void onActivityResult(int code, int result, Intent data) {
-    if (code == REQ_FILE && chooser != null) {
+    if (code == 7) {
+      if (result == RESULT_OK && data != null && data.getData() != null) picked(data.getData());
+    } else if (code == REQ_FILE && chooser != null) {
       Uri[] out = null;
       if (result == RESULT_OK) {
         if (data != null && (data.getData() != null || data.getClipData() != null)) out = WebChromeClient.FileChooserParams.parseResult(result, data);
@@ -340,45 +343,110 @@ public class MainActivity extends Activity {
 
   /** Phone call or SMS from the vault page only, always confirmed by the user. text == null means call. */
   private void phone(final String number, final String text) {
-    if (!origin.equals("https://" + PUBLIC_ORIGIN) && !origin.equals("http://" + LOCAL_HOST + ":" + LOCAL_PORT)) return;
-    if (number == null || !number.matches("\\+?[0-9]{3,15}")) return;
+    if (!fromVault() || number == null || !number.matches("\\+?[0-9]{3,15}")) return;
     if (text != null && text.isEmpty()) { toast("សូមសរសេរសារសិន"); return; }
-    runOnUiThread(new Runnable() {
-      @Override public void run() {
-        String perm = text == null ? Manifest.permission.CALL_PHONE : Manifest.permission.SEND_SMS;
-        if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
-          requestPermissions(new String[] { perm }, 4);
-          toast("ចុច Allow រួចចុចម្ដងទៀត");
-          return;
-        }
-        new android.app.AlertDialog.Builder(MainActivity.this)
-            .setTitle((text == null ? "ហៅទៅ " : "ផ្ញើ SMS ទៅ ") + number)
-            .setMessage(text)
-            .setNegativeButton("បោះបង់", null)
-            .setPositiveButton(text == null ? "ហៅ" : "ផ្ញើ", (d, w) -> {
-              try {
-                if (text == null) {
-                  startActivity(new Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)));
-                } else {
-                  android.telephony.SmsManager sm = Build.VERSION.SDK_INT >= 31
-                      ? getSystemService(android.telephony.SmsManager.class)
-                      : android.telephony.SmsManager.getDefault();
-                  sm.sendMultipartTextMessage(number, null, sm.divideMessage(text), null, null);
-                  toast("បានបញ្ជូនសារ");
-                }
-              } catch (Exception e) {
-                toast("មិនបាន៖ " + e.getClass().getSimpleName());
-              }
-            })
-            .show();
+    runOnUiThread(() -> {
+      String perm = text == null ? Manifest.permission.CALL_PHONE : Manifest.permission.SEND_SMS;
+      String state = Manifest.permission.READ_PHONE_STATE;
+      SharedPreferences sp = getSharedPreferences("vth", MODE_PRIVATE);
+      if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED
+          || (checkSelfPermission(state) != PackageManager.PERMISSION_GRANTED && !sp.getBoolean("askedSim", false))) {
+        sp.edit().putBoolean("askedSim", true).apply();
+        requestPermissions(new String[] { perm, state }, 4);
+        toast("ចុច Allow រួចចុចម្ដងទៀត");
+        return;
       }
+      java.util.List<android.telephony.SubscriptionInfo> sims = null;
+      if (checkSelfPermission(state) == PackageManager.PERMISSION_GRANTED)
+        sims = getSystemService(android.telephony.SubscriptionManager.class).getActiveSubscriptionInfoList();
+      final boolean two = sims != null && sims.size() > 1;
+      final int sim1 = two ? sims.get(0).getSubscriptionId() : -1, sim2 = two ? sims.get(1).getSubscriptionId() : -1;
+      android.app.AlertDialog.Builder d = new android.app.AlertDialog.Builder(this)
+          .setTitle((text == null ? "ហៅទៅ " : "ផ្ញើ SMS ទៅ ") + number)
+          .setMessage(text)
+          .setNegativeButton("បោះបង់", null)
+          .setPositiveButton(two ? "SIM 1" : text == null ? "ហៅ" : "ផ្ញើ", (a, w) -> go(number, text, sim1, 0));
+      if (two) d.setNeutralButton("SIM 2", (a, w) -> go(number, text, sim2, 1));
+      d.show();
     });
+  }
+
+  private boolean fromVault() {
+    return origin.equals("https://" + PUBLIC_ORIGIN) || origin.equals("http://" + LOCAL_HOST + ":" + LOCAL_PORT);
+  }
+
+  private void go(String number, String text, int sim, int slot) {
+    try {
+      if (text != null) { sms(number, text, sim); return; }
+      Intent call = new Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null));
+      if (sim >= 0) {
+        java.util.List<android.telecom.PhoneAccountHandle> lines =
+            getSystemService(android.telecom.TelecomManager.class).getCallCapablePhoneAccounts();
+        if (slot < lines.size()) call.putExtra(android.telecom.TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, lines.get(slot));
+      }
+      startActivity(call);
+      js("vthCalled", JSONObject.quote(number));
+    } catch (Exception e) {
+      toast("មិនបាន៖ " + e.getClass().getSimpleName());
+    }
+  }
+
+  private void sms(final String number, final String text, int sim) {
+    android.telephony.SmsManager sm = Build.VERSION.SDK_INT >= 31
+        ? getSystemService(android.telephony.SmsManager.class)
+        : android.telephony.SmsManager.getDefault();
+    if (sim >= 0) sm = Build.VERSION.SDK_INT >= 31 ? sm.createForSubscriptionId(sim)
+        : android.telephony.SmsManager.getSmsManagerForSubscriptionId(sim);
+    java.util.ArrayList<String> parts = sm.divideMessage(text);
+    final String action = getPackageName() + ".SMS." + System.nanoTime();
+    final int total = parts.size();
+    android.content.BroadcastReceiver result = new android.content.BroadcastReceiver() {
+      private int done;
+      private boolean ok = true;
+      @Override public void onReceive(android.content.Context c, Intent i) {
+        if (getResultCode() != RESULT_OK) ok = false;
+        if (++done < total) return;
+        getApplicationContext().unregisterReceiver(this);
+        toast(ok ? "✔ ផ្ញើចេញហើយ" : "✘ ផ្ញើ SMS មិនបាន");
+        js("vthSms", JSONObject.quote(number) + "," + JSONObject.quote(text) + "," + ok);
+      }
+    };
+    android.content.IntentFilter filter = new android.content.IntentFilter(action);
+    if (Build.VERSION.SDK_INT >= 33) getApplicationContext().registerReceiver(result, filter, android.content.Context.RECEIVER_NOT_EXPORTED);
+    else getApplicationContext().registerReceiver(result, filter);
+    java.util.ArrayList<android.app.PendingIntent> sent = new java.util.ArrayList<>();
+    for (int n = 0; n < total; n++)
+      sent.add(android.app.PendingIntent.getBroadcast(this, n, new Intent(action).setPackage(getPackageName()), android.app.PendingIntent.FLAG_IMMUTABLE));
+    sm.sendMultipartTextMessage(number, null, parts, sent, null);
+  }
+
+  private void pick() {
+    if (!fromVault()) return;
+    try {
+      startActivityForResult(new Intent(Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI), 7);
+    } catch (Exception e) {
+      toast("រកកម្មវិធីទំនាក់ទំនងមិនឃើញ");
+    }
+  }
+
+  /** the chosen contact only: no permission to read the whole address book is needed */
+  private void picked(Uri contact) {
+    String[] cols = { "display_name", "data1" };
+    try (android.database.Cursor c = getContentResolver().query(contact, cols, null, null, null)) {
+      if (c != null && c.moveToFirst())
+        js("vthContact", JSONObject.quote(c.getString(0)) + "," + JSONObject.quote(c.getString(1)));
+    } catch (Exception ignore) {}
+  }
+
+  private void js(final String fn, final String args) {
+    runOnUiThread(() -> { if (fromVault()) web.evaluateJavascript("window." + fn + "&&window." + fn + "(" + args + ")", null); });
   }
 
   /** Save/Share buttons of the chat page. Files are only ever fetched from the address of the page that is open. */
   private class Bridge {
     @JavascriptInterface public void save(String path, String name) { file(path, name, false, ""); }
     @JavascriptInterface public void share(String path, String name, String text) { file(path, name, true, text); }
+    @JavascriptInterface public void pickContact() { pick(); }
     @JavascriptInterface public void callPhone(String number) { phone(number, null); }
     @JavascriptInterface public void sendSms(String number, String text) { phone(number, text == null ? "" : text); }
     @JavascriptInterface public void shareText(String text) { shareTextNow(text == null ? "" : text); }
