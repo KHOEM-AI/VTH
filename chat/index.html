@@ -358,34 +358,6 @@ function msgMenu(p, m) {
   for (const ev of ["pointerup", "pointercancel", "pointerleave"]) p.addEventListener(ev, stop);
   p.addEventListener("contextmenu", (e) => { if (!e.target.closest(".reacts")) e.preventDefault(); });
 }
-const FACES = { like: "👍", dislike: "👎", love: "❤️", pity: "🥺", sad: "😢" };
-let reacts = {};
-function paintReacts(box) {
-  const all = Object.entries(reacts[box.dataset.id] || {});
-  for (const b of box.children) {
-    const n = all.filter(([, k]) => k === b.dataset.key).length;
-    const text = FACES[b.dataset.key] + (n ? " " + n : "");
-    if (b.textContent !== text) b.textContent = text;
-    b.classList.toggle("on", all.some(([u, k]) => u === me && k === b.dataset.key));
-  }
-}
-function reactBar(id) {
-  const box = document.createElement("div");
-  box.className = "reacts";
-  box.dataset.id = id;
-  for (const key of Object.keys(FACES)) {
-    const b = document.createElement("button");
-    b.dataset.key = key;
-    b.onclick = async () => { if (!(await post("/react", { id, r: key })).ok) alert("មានបញ្ហា"); };
-    box.append(b);
-  }
-  paintReacts(box);
-  return box;
-}
-function showReacts(list) {
-  reacts = list;
-  document.querySelectorAll(".reacts").forEach(paintReacts);
-}
 function show(m) {
   const p = document.createElement("p");
   p.textContent = m.from + ": " + m.text;
@@ -401,7 +373,6 @@ function show(m) {
   }
   p.append(reactBar(m.id));
   msgMenu(p, m);
-  p.append(reactBar(m.id));
   $("log").append(p);
   $("log").scrollTop = $("log").scrollHeight;
 }
