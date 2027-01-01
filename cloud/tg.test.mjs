@@ -35,3 +35,8 @@ test("telegram messages without id stay distinct", () => {
   const [c] = globalThis.vthTg({ messages: [{ type: "message", text: "a" }, { type: "message", text: "b" }] });
   assert.notEqual(c.out[0].message_id, c.out[1].message_id);
 });
+
+test("identical telegram messages without id stay distinct", () => {
+  const [c] = globalThis.vthTg({ messages: [{ type: "message", text: "a" }, { type: "message", text: "a" }] });
+  assert.notEqual(c.out[0].message_id, c.out[1].message_id);
+});
