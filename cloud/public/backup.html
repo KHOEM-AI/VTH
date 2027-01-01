@@ -149,7 +149,7 @@ async function readText(i) {
   return new Blob(c).text();
 }
 function rows(name, s) {
-  if (name.startsWith("import-tg-")) return JSON.parse(s).map((m) => typeof m === "string" ? m : { key: JSON.stringify([m.app, m.conversation_id, m.message_id]), line: "💬 Telegram | " + m.conversation_name + " | " + m.from + ": " + (m.text || (m.media_ids ? "" : "[ឯកសារ/រូប មិនបានភ្ជាប់]")) + (m.media_ids ? " 📎 " + m.media_files.map((p) => p.split("/").pop()).join(", ") : "") + " · " + m.timestamp });
+  if (name.startsWith("import-tg-")) return JSON.parse(s).map((m) => typeof m === "string" ? m : { key: JSON.stringify([m.app, m.conversation_id, m.message_id]), media: m.media_ids || [], line: "💬 Telegram | " + m.conversation_name + " | " + m.from + ": " + (m.text || (m.media_ids ? "" : "[ឯកសារ/រូប មិនបានភ្ជាប់]")) + (m.media_ids ? " 📎 " + m.media_files.map((p) => p.split("/").pop()).join(", ") : "") + " · " + m.timestamp });
   if (name === "chat.json") return JSON.parse(s);
   if (name === "contacts.vcf") return [...s.matchAll(/FN:(.*)\nTEL:(.*)\n/g)].map((m) => "👤 " + m[1] + " · " + m[2]);
   const f = (s.match(/"(?:[^"]|"")*"/g) || []).map((x) => x.slice(1, -1).replace(/""/g, '"')), out = [];
@@ -162,9 +162,17 @@ function rows(name, s) {
 }
 function drawPast() {
   const q = $("hq").value.toLowerCase();
-  $("hl").replaceChildren(...past.filter(([r]) => r.toLowerCase().includes(q)).slice(0, 200).map(([r, gone]) => {
+  $("hl").replaceChildren(...past.filter(([r]) => r.toLowerCase().includes(q)).slice(0, 200).map(([r, gone, media]) => {
     const li = document.createElement("li");
     li.textContent = (gone ? "🗑 " : "") + r;
+    for (const id of media) {
+      const i = items.find((x) => x.id === id);
+      if (!i) continue;
+      const b = document.createElement("button");
+      b.textContent = "ស្ដារ " + i.name;
+      b.onclick = () => run(() => restore(i));
+      li.append(b);
+    }
     return li;
   }));
 }
@@ -184,7 +192,7 @@ async function loadPast() {
   for (const name of new Set(["contacts.vcf", "sms.csv", "calls.csv", "chat.json", ...items.filter((i) => i.name.startsWith("import-tg-")).map((i) => i.name)])) {
     const list = items.filter((i) => i.name === name).sort((a, b) => b.t - a.t);
     for (let k = 0; k < list.length; k++)
-      for (const r of rows(name, await readText(list[k]))) if (!all.has(r.key || r)) all.set(r.key || r, [r.line || r, k > 0]);
+      for (const r of rows(name, await readText(list[k]))) if (!all.has(r.key || r)) all.set(r.key || r, [r.line || r, k > 0, r.media || []]);
   }
   past = [...all.values()];
   drawMedia();
@@ -260,8 +268,8 @@ $("tgfile").onchange = () => {
       const name = "import-tg-" + cid.replace(/[^\p{L}\p{M}\p{N}_-]/gu, "_").slice(0, 60) + ".json";
       const prev = items.filter((i) => i.name === name).sort((a, b) => b.t - a.t)[0];
       if (prev) {
-        const old = new Map(JSON.parse(await readText(prev)).filter((m) => m.media_ids).map((m) => [m.message_id, m.media_ids]));
-        for (const m of out) if (old.has(m.message_id)) m.media_ids = old.get(m.message_id);
+        const old = new Map(JSON.parse(await readText(prev)).filter((m) => m.media_ids).map((m) => [m.message_id, { media_ids: m.media_ids, media_map: m.media_map }]));
+        for (const m of out) if (old.has(m.message_id)) Object.assign(m, old.get(m.message_id));
       }
       if (await backup(name, new Blob([JSON.stringify(out)], { type: "application/json" }))) n += out.length;
     }
@@ -299,14 +307,14 @@ $("tgmedia").onchange = () => {
             catch (e) { await api("delete?id=" + id, { method: "POST" }); throw e; }
             done.add(id);
           }
-          if (!(m.media_ids || []).includes(id)) { m.media_ids = [...(m.media_ids || []), id]; changed = true; linked++; }
+          if (m.media_map?.[p] !== id) { m.media_ids = [...new Set([...(m.media_ids || []), id])]; m.media_map = { ...m.media_map, [p]: id }; changed = true; linked++; }
         }
-        if (m.media_files?.length && !m.media_ids) missing++;
+        missing += (m.media_files || []).filter((p) => !m.media_map?.[p]).length;
       }
       if (changed) await backup(name, new Blob([JSON.stringify(list)], { type: "application/json" }));
     }
     await refresh();
-    say("✔ ភ្ជាប់ " + linked + " · រំលង " + skipped + " · សារនៅខ្វះ Media " + missing);
+    say("✔ ភ្ជាប់ " + linked + " · រំលង " + skipped + " · ឯកសារនៅខ្វះ " + missing);
   });
 };
 $("hist").onclick = () => run(loadPast);
