@@ -13,6 +13,7 @@ ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#
 <label class="f">Backup រូប វីដេអូ ឯកសារ (≤25 MB)<input id="files" type="file" multiple hidden></label>
 <button id="hist">ប្រវត្តិ (រួមទាំងដែលលុប)</button>
 <input id="hq" placeholder="ស្វែងរកក្នុងប្រវត្តិ"><ul id="hl" style="white-space:pre-wrap"></ul>
+<ul id="ml"></ul>
 <input id="q" placeholder="ស្វែងរកឈ្មោះ ឬកាលបរិច្ឆេទ"><ul id="list"></ul></div>
 <script>
 const $ = (id) => document.getElementById(id), enc = new TextEncoder(), dec = new TextDecoder();
@@ -178,8 +179,31 @@ async function loadPast() {
       for (const r of rows(name, await readText(list[k]))) if (!all.has(r)) all.set(r, k > 0);
   }
   past = [...all];
+  drawMedia();
   say("សរុប " + past.length + " · 🗑 = គ្មានក្នុង backup ចុងក្រោយ");
   drawPast();
+}
+function drawMedia() {
+  $("ml").replaceChildren(...items.filter((i) => /^(image|video|audio)\//.test(i.type || "")).map((i) => {
+    const li = document.createElement("li"), b = document.createElement("button");
+    li.textContent = i.name + " · " + new Date(i.t).toLocaleString() + " ";
+    b.textContent = "▶ មើល";
+    b.onclick = () => run(async () => {
+      const c = [];
+      for (let n = 0; n < i.parts; n++) {
+        say("អាន " + (n + 1) + "/" + i.parts);
+        c.push(await unseal(aes, new Uint8Array(await (await api("part?id=" + i.id + "&n=" + n)).arrayBuffer()), i.id + ":" + n));
+      }
+      const el = document.createElement(i.type.startsWith("image/") ? "img" : i.type.split("/")[0]);
+      el.src = URL.createObjectURL(new Blob(c, { type: i.type }));
+      el.controls = true;
+      el.style.cssText = "display:block;max-width:100%";
+      b.replaceWith(el);
+      say("✔");
+    });
+    li.append(b);
+    return li;
+  }));
 }
 $("hist").onclick = () => run(loadPast);
 $("hq").oninput = drawPast;
