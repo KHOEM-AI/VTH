@@ -333,8 +333,8 @@ export default {
       if (path === "/backup/commit") {
         const b = await req.json().catch(() => ({}));
         if (!/^[a-f0-9]{64}$/.test(b?.id) || !Number.isInteger(b.parts) || b.parts < 1 || b.parts > 31 || !Number.isInteger(b.size) || b.size < 0 || b.size > 25 * 1048576 || typeof b.meta !== "string") return json({ error: "ទិន្នន័យ commit មិនត្រឹមត្រូវ" }, 400);
-        const have = (await db("SELECT COUNT(*) c FROM bk_parts WHERE name=? AND id=? AND n<?", name, String(b.id), Number(b.parts) || 0).first()).c;
-        if (!b.parts || have !== b.parts || String(b.meta).length > 4000) return json({ error: "upload មិនពេញ" }, 400);
+        const got = await db("SELECT COUNT(*) c, COALESCE(SUM(LENGTH(data)),0) s FROM bk_parts WHERE name=? AND id=? AND n<?", name, b.id, b.parts).first();
+        if (!b.parts || got.c !== b.parts || got.s !== b.size + 28 * b.parts || String(b.meta).length > 4000) return json({ error: "upload មិនពេញ" }, 400);
         await db("INSERT OR REPLACE INTO bk_items VALUES(?,?,?,?,?,?)", name, String(b.id), String(b.meta), Number(b.size) || 0, b.parts, now).run();
         return json({});
       }
