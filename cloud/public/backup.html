@@ -335,4 +335,14 @@ $("wafile").onchange = () => {
 };
 $("hist").onclick = () => run(loadPast);
 $("hq").oninput = drawPast;
+const pwEye = document.createElement("button");
+pwEye.type = "button";
+pwEye.textContent = "👁 បង្ហាញ password";
+$("pw").autocapitalize = "none";
+$("pw").after(pwEye);
+pwEye.onclick = () => {
+  const showing = $("pw").type === "password";
+  $("pw").type = showing ? "text" : "password";
+  pwEye.textContent = showing ? "🙈 លាក់ password" : "👁 បង្ហាញ password";
+};
 </script></body></html>
