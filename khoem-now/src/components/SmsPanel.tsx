@@ -33,6 +33,8 @@ export default function SmsPanel() {
   const [contacts, setContacts] = useState<Contact[]>(loadContacts);
 
   const number = cleanPhone(phone);
+  // present only inside the Android app
+  const app = (window as any).VTHApp;
   const smsHref = number ? `sms:${number}${message ? `?body=${encodeURIComponent(message)}` : ""}` : undefined;
 
   function store(next: Contact[]) {
@@ -72,12 +74,14 @@ export default function SmsPanel() {
       </label>
 
       <div className="sms-actions">
-        <a className="sms-button sms-button--main" href={smsHref} aria-disabled={!number}>ផ្ញើ SMS</a>
-        <a className="sms-button" href={number ? `tel:${number}` : undefined} aria-disabled={!number}>ហៅទូរសព្ទ</a>
+        <a className="sms-button sms-button--main" href={smsHref} aria-disabled={!number}
+          onClick={(e) => { if (app?.sendSms && number) { e.preventDefault(); app.sendSms(number, message); } }}>ផ្ញើ SMS</a>
+        <a className="sms-button" href={number ? `tel:${number}` : undefined} aria-disabled={!number}
+          onClick={(e) => { if (app?.callPhone && number) { e.preventDefault(); app.callPhone(number); } }}>ហៅទូរសព្ទ</a>
         <button type="button" className="sms-button" onClick={() => setMessage(`សូមចូលមកឆាតជាមួយខ្ញុំ៖ ${CHAT_URL}`)}>អញ្ជើញមកឆាត</button>
       </div>
       <p className="sms-note">
-        {phone && !number ? "លេខមិនត្រឹមត្រូវ។" : "បើកកម្មវិធីសាររបស់ទូរសព្ទ រួចចុច Send។ ថ្លៃ SMS គិតតាមស៊ីមរបស់អ្នក។"}
+        {phone && !number ? "លេខមិនត្រឹមត្រូវ។" : app?.sendSms ? "ផ្ញើ និងហៅចេញពីកម្មវិធីនេះ។ ថ្លៃគិតតាមស៊ីមរបស់អ្នក។" : "បើកកម្មវិធីសាររបស់ទូរសព្ទ រួចចុច Send។ ថ្លៃ SMS គិតតាមស៊ីមរបស់អ្នក។"}
       </p>
 
       <div className="sms-save">

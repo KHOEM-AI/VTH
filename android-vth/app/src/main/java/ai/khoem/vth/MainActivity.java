@@ -338,10 +338,49 @@ public class MainActivity extends Activity {
     chooser(i);
   }
 
+  /** Phone call or SMS from the vault page only, always confirmed by the user. text == null means call. */
+  private void phone(final String number, final String text) {
+    if (!origin.equals("https://" + PUBLIC_ORIGIN) && !origin.equals("http://" + LOCAL_HOST + ":" + LOCAL_PORT)) return;
+    if (number == null || !number.matches("\\+?[0-9]{3,15}")) return;
+    if (text != null && text.isEmpty()) { toast("សូមសរសេរសារសិន"); return; }
+    runOnUiThread(new Runnable() {
+      @Override public void run() {
+        String perm = text == null ? Manifest.permission.CALL_PHONE : Manifest.permission.SEND_SMS;
+        if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
+          requestPermissions(new String[] { perm }, 4);
+          toast("ចុច Allow រួចចុចម្ដងទៀត");
+          return;
+        }
+        new android.app.AlertDialog.Builder(MainActivity.this)
+            .setTitle((text == null ? "ហៅទៅ " : "ផ្ញើ SMS ទៅ ") + number)
+            .setMessage(text)
+            .setNegativeButton("បោះបង់", null)
+            .setPositiveButton(text == null ? "ហៅ" : "ផ្ញើ", (d, w) -> {
+              try {
+                if (text == null) {
+                  startActivity(new Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)));
+                } else {
+                  android.telephony.SmsManager sm = Build.VERSION.SDK_INT >= 31
+                      ? getSystemService(android.telephony.SmsManager.class)
+                      : android.telephony.SmsManager.getDefault();
+                  sm.sendMultipartTextMessage(number, null, sm.divideMessage(text), null, null);
+                  toast("បានបញ្ជូនសារ");
+                }
+              } catch (Exception e) {
+                toast("មិនបាន៖ " + e.getClass().getSimpleName());
+              }
+            })
+            .show();
+      }
+    });
+  }
+
   /** Save/Share buttons of the chat page. Files are only ever fetched from the address of the page that is open. */
   private class Bridge {
     @JavascriptInterface public void save(String path, String name) { file(path, name, false, ""); }
     @JavascriptInterface public void share(String path, String name, String text) { file(path, name, true, text); }
+    @JavascriptInterface public void callPhone(String number) { phone(number, null); }
+    @JavascriptInterface public void sendSms(String number, String text) { phone(number, text == null ? "" : text); }
     @JavascriptInterface public void shareText(String text) { shareTextNow(text == null ? "" : text); }
 
     @JavascriptInterface public void saveText(String name, String text) {
