@@ -12,6 +12,7 @@ ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#
 <div id="phone"><button data-k="contacts">Backup ទំនាក់ទំនង</button><button data-k="sms">Backup SMS</button><button data-k="calls">Backup ប្រវត្តិខល</button></div>
 <label class="f">Backup ការថតខល/សំឡេង (Recordings)<input id="recfiles" type="file" multiple accept="audio/*,application/x-vth-rec" hidden></label>
 <label class="f">Backup រូប វីដេអូ ឯកសារ (≤25 MB)<input id="files" type="file" multiple hidden></label>
+<label class="f">នាំចូលពី Telegram (result.json)<input id="tgfile" type="file" accept="application/json" hidden></label>
 <button id="chatbk">Backup សារឆាត VTH</button>
 <button id="hist">ប្រវត្តិ (រួមទាំងដែលលុប)</button>
 <input id="hq" placeholder="ស្វែងរកក្នុងប្រវត្តិ"><ul id="hl" style="white-space:pre-wrap"></ul>
@@ -146,6 +147,7 @@ async function readText(i) {
   return new Blob(c).text();
 }
 function rows(name, s) {
+  if (name.startsWith("import-tg-")) return JSON.parse(s);
   if (name === "chat.json") return JSON.parse(s);
   if (name === "contacts.vcf") return [...s.matchAll(/FN:(.*)\nTEL:(.*)\n/g)].map((m) => "👤 " + m[1] + " · " + m[2]);
   const f = (s.match(/"(?:[^"]|"")*"/g) || []).map((x) => x.slice(1, -1).replace(/""/g, '"')), out = [];
@@ -177,7 +179,7 @@ async function pinOk() {
 async function loadPast() {
   if (!(await pinOk())) return say("PIN មិនត្រឹមត្រូវ");
   const all = new Map();
-  for (const name of ["contacts.vcf", "sms.csv", "calls.csv", "chat.json"]) {
+  for (const name of ["contacts.vcf", "sms.csv", "calls.csv", "chat.json", ...items.filter((i) => i.name.startsWith("import-tg-")).map((i) => i.name)]) {
     const list = items.filter((i) => i.name === name).sort((a, b) => b.t - a.t);
     for (let k = 0; k < list.length; k++)
       for (const r of rows(name, await readText(list[k]))) if (!all.has(r)) all.set(r, k > 0);
@@ -233,6 +235,35 @@ async function backupChat() {
   say("✔ សារ " + out.length);
 }
 $("chatbk").onclick = () => run(backupChat);
+$("tgfile").onchange = () => {
+  const f = $("tgfile").files[0];
+  $("tgfile").value = "";
+  if (!f) return;
+  run(async () => {
+    const data = JSON.parse(await f.text());
+    const chats = data.messages ? [data] : (data.chats?.list || []);
+    if (!chats.length) throw new Error("result.json មិនត្រូវទម្រង់");
+    const txt = (t) => Array.isArray(t) ? t.map((x) => typeof x === "string" ? x : x.text || "").join("") : (t || "");
+    let n = 0;
+    for (const c of chats) {
+      const out = [];
+      for (const m of c.messages || []) {
+        if (m.type !== "message") continue;
+        const body = txt(m.text);
+        if (!body && !m.photo && !m.file) continue;
+        out.push("💬 Telegram | " + (c.name || "ឆាត") + " | " + (m.from || "?") + ": " + (body || "[ឯកសារ/រូប មិនបានភ្ជាប់]") + " · " + (m.date || ""));
+      }
+      if (!out.length) continue;
+      const last = c.messages.at(-1)?.id ?? 0;
+      const name = "import-tg-" + [c.id ?? "x", last, (c.name || "chat").replace(/[^\p{L}\p{M}\p{N}_-]/gu, "_").slice(0, 40)].join("-") + ".json";
+      if (items.some((i) => i.name === name)) continue;
+      await backup(name, new Blob([JSON.stringify(out)], { type: "application/json" }));
+      n += out.length;
+    }
+    await refresh();
+    say("✔ នាំចូល Telegram សារ " + n);
+  });
+};
 $("hist").onclick = () => run(loadPast);
 $("hq").oninput = drawPast;
 </script></body></html>
