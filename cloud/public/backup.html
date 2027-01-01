@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="km"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VTH Backup</title>
+<style>:root{color-scheme:dark}body{margin:0;padding:16px;background:#0b1620;color:#eee;font-family:sans-serif}
+input,button,.f{box-sizing:border-box;width:100%;font-size:16px;padding:12px;margin:5px 0;border:0;border-radius:10px}
+button,.f{background:#22384d;color:#eee;display:block;text-align:center}li{list-style:none;background:#17293a;border-radius:10px;padding:8px;margin:6px 0;overflow-wrap:anywhere}
+ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#msg{min-height:1.4em;color:#ffd479}</style></head><body>
+<a href="/">← ឆាត</a><h2>Backup Center</h2><p id="msg"></p>
+<div id="lock"><input id="pw" type="password" placeholder="Password សម្រាប់ Backup (10 តួ+)" autocomplete="off">
+<button id="open">បើក</button><button id="forgot">ភ្លេច password (ប្រើ Recovery Key)</button></div>
+<div id="main" hidden>
+<p id="stat"></p>
+<div id="phone"><button data-k="contacts">Backup ទំនាក់ទំនង</button><button data-k="sms">Backup SMS</button><button data-k="calls">Backup ប្រវត្តិខល</button></div>
+<label class="f">Backup រូប វីដេអូ ឯកសារ (≤25 MB)<input id="files" type="file" multiple hidden></label>
+<input id="q" placeholder="ស្វែងរកឈ្មោះ ឬកាលបរិច្ឆេទ"><ul id="list"></ul></div>
+<script>
+const $ = (id) => document.getElementById(id), enc = new TextEncoder(), dec = new TextDecoder();
+const PART = 1000000, MAX = 25 * 1024 * 1024, app = window.VTHApp;
+let master, aes, mac, items = [];
+const say = (t) => { $("msg").textContent = t; };
+const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+const b64 = (b) => { let s = ""; const a = new Uint8Array(b); for (let i = 0; i < a.length; i += 32768) s += String.fromCharCode(...a.subarray(i, i + 32768)); return btoa(s); };
+const un64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function api(path, opt) {
+  for (let i = 0; ; i++) {
+    let r;
+    try { r = await fetch("/backup/" + path, opt); } catch (e) { r = null; }
+    if (r && r.ok) return r;
+    if (r && r.status === 401) { say("សូមចូលគណនីក្នុងឆាតសិន"); throw new Error("401"); }
+    if (i >= 2 || (r && r.status < 500)) throw new Error(r ? (await r.json().catch(() => ({}))).error || r.status : "ដាច់អ៊ីនធឺណិត");
+    await new Promise((ok) => setTimeout(ok, 2000));
+  }
+}
+async function seal(key, data, aad) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const c = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(aad) }, key, data));
+  const out = new Uint8Array(12 + c.length); out.set(iv); out.set(c, 12); return out;
+}
+const unseal = (key, d, aad) => crypto.subtle.decrypt({ name: "AES-GCM", iv: d.subarray(0, 12), additionalData: enc.encode(aad) }, key, d.subarray(12));
+async function derive(secret, salt) {
+  const k = await crypto.subtle.importKey("raw", enc.encode(secret), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 600000 }, k, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+async function ready(raw) {
+  master = raw;
+  aes = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+  mac = await crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  $("lock").hidden = true; $("main").hidden = false; say(""); await refresh();
+}
+async function unlock(recovery) {
+  const { key } = await (await api("list")).json();
+  if (!key) {
+    const pw = $("pw").value;
+    if (recovery || pw.length < 10) return say("password យ៉ាងតិច 10 តួ");
+    if (prompt("វាយ password ម្ដងទៀត") !== pw) return say("password មិនដូចគ្នា");
+    const raw = crypto.getRandomValues(new Uint8Array(32)), salt = crypto.getRandomValues(new Uint8Array(16));
+    const rc = hex(crypto.getRandomValues(new Uint8Array(16)));
+    prompt("Recovery Key៖ ចម្លងទុកកន្លែងសុវត្ថិភាព។ បាត់ password និង key នេះ ទិន្នន័យស្ដារមិនបានទេ", rc);
+    if ((prompt("វាយ ៤ តួចុងក្រោយនៃ Recovery Key") || "").trim().toLowerCase() !== rc.slice(-4)) return say("មិនត្រូវ សាកម្ដងទៀត");
+    await api("key", { method: "POST", body: JSON.stringify({ salt: b64(salt), pw: b64(await seal(await derive(pw, salt), raw, "pw")), rc: b64(await seal(await derive(rc, salt), raw, "rc")) }) });
+    return ready(raw);
+  }
+  const k = JSON.parse(key), secret = recovery ? (prompt("Recovery Key") || "").trim().toLowerCase() : $("pw").value;
+  if (!secret) return;
+  let raw;
+  try { raw = new Uint8Array(await unseal(await derive(secret, un64(k.salt)), un64(recovery ? k.rc : k.pw), recovery ? "rc" : "pw")); }
+  catch (e) { return say("មិនត្រឹមត្រូវ"); }
+  $("pw").value = ""; await ready(raw);
+}
+async function refresh() {
+  const d = await (await api("list")).json();
+  items = [];
+  for (const it of d.items) {
+    try { items.push({ ...it, ...JSON.parse(dec.decode(await unseal(aes, un64(it.meta), it.id))) }); } catch (e) { /* damaged entry */ }
+  }
+  const last = items.length ? new Date(Math.max(...items.map((i) => i.t))).toLocaleString() : "មិនទាន់មាន";
+  $("stat").textContent = `ចុងក្រោយ៖ ${last} · ប្រើ ${(d.used / 1048576).toFixed(1)} / ${d.quota / 1048576} MB`;
+  show();
+}
+function show() {
+  const q = $("q").value.toLowerCase();
+  $("list").replaceChildren(...items.filter((i) => (i.name + new Date(i.t).toLocaleString()).toLowerCase().includes(q)).map((i) => {
+    const li = document.createElement("li"), get = document.createElement("button"), del = document.createElement("button");
+    li.textContent = `${i.name} · ${(i.size / 1024).toFixed(0)} KB · ${new Date(i.t).toLocaleString()} `;
+    get.textContent = "ស្ដារ"; del.textContent = "លុប";
+    get.onclick = () => run(() => restore(i));
+    del.onclick = () => confirm("លុប Backup នេះជាអចិន្ត្រៃយ៍?") && run(async () => { await api("delete?id=" + i.id, { method: "POST" }); await refresh(); });
+    li.append(document.createElement("br"), get, del);
+    return li;
+  }));
+}
+async function backup(name, blob) {
+  if (blob.size > MAX) throw new Error(name + "៖ ធំជាង 25 MB");
+  const data = await blob.arrayBuffer(), id = hex(await crypto.subtle.sign("HMAC", mac, data));
+  if (items.some((i) => i.id === id)) return say(name + "៖ មានរួចហើយ");
+  const parts = Math.max(1, Math.ceil(data.byteLength / PART));
+  for (let n = 0; n < parts; n++) {
+    say(`${name} ${n + 1}/${parts}`);
+    await api(`part?id=${id}&n=${n}`, { method: "POST", body: await seal(aes, data.slice(n * PART, (n + 1) * PART), id + ":" + n) });
+  }
+  const meta = b64(await seal(aes, enc.encode(JSON.stringify({ name, type: blob.type })), id));
+  await api("commit", { method: "POST", body: JSON.stringify({ id, meta, size: data.byteLength, parts }) });
+  say("✔ " + name);
+}
+async function restore(i) {
+  const chunks = [];
+  for (let n = 0; n < i.parts; n++) {
+    say(`ស្ដារ ${n + 1}/${i.parts}`);
+    chunks.push(await unseal(aes, new Uint8Array(await (await api(`part?id=${i.id}&n=${n}`)).arrayBuffer()), i.id + ":" + n));
+  }
+  const blob = new Blob(chunks, { type: i.type });
+  if (hex(await crypto.subtle.sign("HMAC", mac, await blob.arrayBuffer())) !== i.id) throw new Error("ឯកសារខូច");
+  if (app?.saveB64) { app.saveB64(i.name, b64(await blob.arrayBuffer())); return say(""); }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = i.name; a.click(); say("✔");
+}
+let busy = false;
+async function run(job) {
+  if (busy) return;
+  busy = true;
+  try { await job(); } catch (e) { say("✘ " + e.message); }
+  busy = false;
+}
+$("open").onclick = () => run(() => unlock(false));
+$("forgot").onclick = () => run(() => unlock(true));
+$("q").oninput = show;
+$("files").onchange = () => { const list = [...$("files").files]; $("files").value = ""; run(async () => { for (const f of list) await backup(f.name, f); await refresh(); }); };
+if (!app?.readData) $("phone").hidden = true;
+for (const b of document.querySelectorAll("[data-k]")) b.onclick = () => { say("កំពុងអាន..."); app.readData(b.dataset.k); };
+window.vthData = (kind, text) => {
+  if (text === null) return say("ចុច Allow រួចចុចម្ដងទៀត (បើមិនឲ្យ៖ App info → ⋮ → Allow restricted settings)");
+  run(async () => { await backup(kind + (kind === "contacts" ? ".vcf" : ".csv"), new Blob([text], { type: "text/plain" })); await refresh(); });
+};
+</script></body></html>

@@ -3,6 +3,9 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, name TEXT, exp INTEGER)",
   "CREATE TABLE IF NOT EXISTS msgs(id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT, text TEXT, type TEXT, data BLOB)",
   "CREATE TABLE IF NOT EXISTS push(endpoint TEXT PRIMARY KEY, name TEXT)",
+  "CREATE TABLE IF NOT EXISTS bk_key(name TEXT PRIMARY KEY, data TEXT)",
+  "CREATE TABLE IF NOT EXISTS bk_items(name TEXT, id TEXT, meta TEXT, size INTEGER, parts INTEGER, t INTEGER, PRIMARY KEY(name,id))",
+  "CREATE TABLE IF NOT EXISTS bk_parts(name TEXT, id TEXT, n INTEGER, data BLOB, PRIMARY KEY(name,id,n))",
   "CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY, v TEXT)",
   "CREATE TABLE IF NOT EXISTS fcm(token TEXT PRIMARY KEY, name TEXT)",
   "CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT)",
@@ -275,6 +278,44 @@ export default {
       return json({});
     }
     if (path === "/ice") return json([{ urls: "stun:stun.l.google.com:19302" }, ...JSON.parse(env.TURN || "[]")]);
+    if (path.startsWith("/backup/")) {
+      const QUOTA = 500 * 1048576, id = url.searchParams.get("id") || "", n = Number(url.searchParams.get("n"));
+      const used = async () => (await db("SELECT COALESCE(SUM(LENGTH(data)),0) s FROM bk_parts WHERE name=?", name).first()).s;
+      if (path === "/backup/list") {
+        const items = (await db("SELECT id,meta,size,parts,t FROM bk_items WHERE name=? ORDER BY t DESC", name).all()).results;
+        return json({ items, key: (await db("SELECT data FROM bk_key WHERE name=?", name).first())?.data || null, used: await used(), quota: QUOTA });
+      }
+      if (path === "/backup/part" && req.method === "GET") {
+        const r = await db("SELECT data FROM bk_parts WHERE name=? AND id=? AND n=?", name, id, n).first();
+        return r ? new Response(new Uint8Array(r.data), { headers: { "Cache-Control": "no-store" } }) : json({}, 404);
+      }
+      if (req.method !== "POST") return json({}, 404);
+      if (path === "/backup/key") {
+        const t = await req.text();
+        if (t.length > 2000) return json({}, 413);
+        await db("INSERT OR IGNORE INTO bk_key VALUES(?,?)", name, t).run();
+        return json({});
+      }
+      if (path === "/backup/part") {
+        const data = await req.arrayBuffer();
+        if (!/^[a-f0-9]{64}$/.test(id) || !Number.isInteger(n) || n < 0 || n > 30 || data.byteLength > 1000028) return json({}, 400);
+        if (await used() + data.byteLength > QUOTA) return json({ error: "ពេញហើយ (500 MB)" }, 413);
+        await db("INSERT OR REPLACE INTO bk_parts VALUES(?,?,?,?)", name, id, n, data).run();
+        return json({});
+      }
+      if (path === "/backup/commit") {
+        const b = await req.json().catch(() => ({}));
+        const have = (await db("SELECT COUNT(*) c FROM bk_parts WHERE name=? AND id=? AND n<?", name, String(b.id), Number(b.parts) || 0).first()).c;
+        if (!b.parts || have !== b.parts || String(b.meta).length > 4000) return json({ error: "upload មិនពេញ" }, 400);
+        await db("INSERT OR REPLACE INTO bk_items VALUES(?,?,?,?,?,?)", name, String(b.id), String(b.meta), Number(b.size) || 0, b.parts, now).run();
+        return json({});
+      }
+      if (path === "/backup/delete") {
+        await env.DB.batch([db("DELETE FROM bk_items WHERE name=? AND id=?", name, id), db("DELETE FROM bk_parts WHERE name=? AND id=?", name, id)]);
+        return json({});
+      }
+      return json({}, 404);
+    }
     if (req.method !== "POST") return json({}, 404);
 
     if (path === "/logout") {

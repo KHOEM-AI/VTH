@@ -143,6 +143,7 @@ public class MainActivity extends Activity {
         imgUri = vidUri = null;
         try {
           Intent pick = p.createIntent();
+          if (p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
           java.util.ArrayList<Intent> extra = new java.util.ArrayList<Intent>();
           String[] acc = p.getAcceptTypes();
           boolean cam = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
@@ -208,7 +209,11 @@ public class MainActivity extends Activity {
     } else if (code == REQ_FILE && chooser != null) {
       Uri[] out = null;
       if (result == RESULT_OK) {
-        if (data != null && (data.getData() != null || data.getClipData() != null)) out = WebChromeClient.FileChooserParams.parseResult(result, data);
+        if (data != null && data.getClipData() != null) {
+          ClipData many = data.getClipData();
+          out = new Uri[many.getItemCount()];
+          for (int i = 0; i < out.length; i++) out[i] = many.getItemAt(i).getUri();
+        } else if (data != null && data.getData() != null) out = WebChromeClient.FileChooserParams.parseResult(result, data);
         else if (imgUri != null && size(imgUri) > 0) out = new Uri[] { imgUri };
         else if (vidUri != null && size(vidUri) > 0) out = new Uri[] { vidUri };
       }
@@ -442,11 +447,83 @@ public class MainActivity extends Activity {
     runOnUiThread(() -> { if (fromVault()) web.evaluateJavascript("window." + fn + "&&window." + fn + "(" + args + ")", null); });
   }
 
+  /** Backup Center (chat server page only): reads this phone's own data after Android permission. */
+  private boolean fromChat() { return origin.equals("https://vth-chat.khoemaikhoemai.workers.dev"); }
+
+  private void read(final String kind) {
+    runOnUiThread(() -> {
+      if (!fromChat()) return;
+      final String perm = "contacts".equals(kind) ? Manifest.permission.READ_CONTACTS
+          : "sms".equals(kind) ? Manifest.permission.READ_SMS : Manifest.permission.READ_CALL_LOG;
+      if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
+        requestPermissions(new String[] { perm }, 4);
+        give(kind, "null");
+        return;
+      }
+      new Thread(() -> {
+        try {
+          final String text = JSONObject.quote(dump(kind));
+          runOnUiThread(() -> give(kind, text));
+        } catch (Exception e) {
+          toast("មិនបាន៖ " + e.getClass().getSimpleName());
+        }
+      }).start();
+    });
+  }
+
+  private void give(String kind, String value) {
+    if (fromChat()) web.evaluateJavascript("window.vthData&&window.vthData(" + JSONObject.quote(kind) + "," + value + ")", null);
+  }
+
+  private String dump(String kind) {
+    boolean contacts = "contacts".equals(kind), sms = "sms".equals(kind);
+    Uri uri = contacts ? android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+        : sms ? Uri.parse("content://sms") : android.provider.CallLog.Calls.CONTENT_URI;
+    String[] cols = contacts ? new String[] { "display_name", "data1" }
+        : sms ? new String[] { "address", "date", "type", "body" } : new String[] { "number", "date", "type", "duration" };
+    StringBuilder out = new StringBuilder(contacts ? "" : android.text.TextUtils.join(",", cols) + "\n");
+    try (android.database.Cursor c = getContentResolver().query(uri, cols, null, null, null)) {
+      while (c != null && c.moveToNext()) {
+        if (contacts) {
+          out.append("BEGIN:VCARD\nVERSION:3.0\nFN:").append(String.valueOf(c.getString(0)).replace('\n', ' '))
+              .append("\nTEL:").append(c.getString(1)).append("\nEND:VCARD\n");
+        } else {
+          for (int i = 0; i < cols.length; i++)
+            out.append(i > 0 ? "," : "").append('"').append(String.valueOf(c.getString(i)).replace("\"", "\"\"")).append('"');
+          out.append('\n');
+        }
+      }
+    }
+    return out.toString();
+  }
+
+  private void store(String name, String data) {
+    if (!fromChat()) return;
+    if (Build.VERSION.SDK_INT < 29) { toast("ត្រូវការ Android 10 ឡើង"); return; }
+    try {
+      String safe = UNSAFE.matcher(name == null ? "file" : name).replaceAll("_");
+      String mime = safe.endsWith(".vcf") ? "text/x-vcard" : URLConnection.guessContentTypeFromName(safe);
+      ContentValues v = new ContentValues();
+      v.put(MediaStore.MediaColumns.DISPLAY_NAME, safe);
+      v.put(MediaStore.MediaColumns.MIME_TYPE, mime == null ? "application/octet-stream" : mime);
+      v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VTH");
+      Uri to = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+      try (OutputStream os = getContentResolver().openOutputStream(to)) {
+        os.write(android.util.Base64.decode(data, android.util.Base64.DEFAULT));
+      }
+      toast("✔ Downloads/VTH/" + safe);
+    } catch (Exception e) {
+      toast("រក្សាទុកមិនបាន");
+    }
+  }
+
   /** Save/Share buttons of the chat page. Files are only ever fetched from the address of the page that is open. */
   private class Bridge {
     @JavascriptInterface public void save(String path, String name) { file(path, name, false, ""); }
     @JavascriptInterface public void share(String path, String name, String text) { file(path, name, true, text); }
     @JavascriptInterface public void pickContact() { pick(); }
+    @JavascriptInterface public void readData(String kind) { read(kind); }
+    @JavascriptInterface public void saveB64(String name, String data) { store(name, data); }
     @JavascriptInterface public void callPhone(String number) { phone(number, null); }
     @JavascriptInterface public void sendSms(String number, String text) { phone(number, text == null ? "" : text); }
     @JavascriptInterface public void shareText(String text) { shareTextNow(text == null ? "" : text); }
