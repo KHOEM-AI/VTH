@@ -162,6 +162,14 @@ public class MainActivity extends Activity {
             }
           }
           if (accepts(acc, "audio")) extra.add(new Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION));
+          boolean wantRec = false;
+          for (String a : acc) if (a != null && a.contains("x-vth-rec")) wantRec = true;
+          if (wantRec) {
+            try {
+              pick.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+                  android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Recordings"));
+            } catch (Exception ignore) {}
+          }
           Intent ch = Intent.createChooser(pick, null);
           if (!extra.isEmpty()) ch.putExtra(Intent.EXTRA_INITIAL_INTENTS, extra.toArray(new Intent[0]));
           startActivityForResult(ch, REQ_FILE);

@@ -10,6 +10,7 @@ ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#
 <div id="main" hidden>
 <p id="stat"></p>
 <div id="phone"><button data-k="contacts">Backup ទំនាក់ទំនង</button><button data-k="sms">Backup SMS</button><button data-k="calls">Backup ប្រវត្តិខល</button></div>
+<label class="f">Backup ការថតខល/សំឡេង (Recordings)<input id="recfiles" type="file" multiple accept="audio/*,application/x-vth-rec" hidden></label>
 <label class="f">Backup រូប វីដេអូ ឯកសារ (≤25 MB)<input id="files" type="file" multiple hidden></label>
 <button id="chatbk">Backup សារឆាត VTH</button>
 <button id="hist">ប្រវត្តិ (រួមទាំងដែលលុប)</button>
@@ -127,6 +128,7 @@ $("open").onclick = () => run(() => unlock(false));
 $("forgot").onclick = () => run(() => unlock(true));
 $("q").oninput = show;
 $("files").onchange = () => { const list = [...$("files").files]; $("files").value = ""; run(async () => { for (const f of list) await backup(f.name, f); await refresh(); }); };
+$("recfiles").onchange = () => { const list = [...$("recfiles").files]; $("recfiles").value = ""; run(async () => { for (const f of list) await backup(f.name, f); await refresh(); }); };
 if (!app?.readData) $("phone").hidden = true;
 for (const b of document.querySelectorAll("[data-k]")) b.onclick = () => { say("កំពុងអាន..."); app.readData(b.dataset.k); };
 window.vthData = (kind, text) => {
