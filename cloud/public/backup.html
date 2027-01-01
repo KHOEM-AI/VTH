@@ -108,6 +108,7 @@ async function backup(name, blob) {
   const meta = b64(await seal(aes, enc.encode(JSON.stringify({ name, type: blob.type })), id));
   await api("commit", { method: "POST", body: JSON.stringify({ id, meta, size: data.byteLength, parts }) });
   say("✔ " + name);
+  return true;
 }
 async function restore(i) {
   const chunks = [];
@@ -147,7 +148,7 @@ async function readText(i) {
   return new Blob(c).text();
 }
 function rows(name, s) {
-  if (name.startsWith("import-tg-")) return JSON.parse(s);
+  if (name.startsWith("import-tg-")) return JSON.parse(s).map((m) => typeof m === "string" ? m : { key: JSON.stringify([m.app, m.conversation_id, m.message_id]), line: "💬 Telegram | " + m.conversation_name + " | " + m.from + ": " + (m.text || "[ឯកសារ/រូប មិនបានភ្ជាប់]") + " · " + m.timestamp });
   if (name === "chat.json") return JSON.parse(s);
   if (name === "contacts.vcf") return [...s.matchAll(/FN:(.*)\nTEL:(.*)\n/g)].map((m) => "👤 " + m[1] + " · " + m[2]);
   const f = (s.match(/"(?:[^"]|"")*"/g) || []).map((x) => x.slice(1, -1).replace(/""/g, '"')), out = [];
@@ -179,12 +180,12 @@ async function pinOk() {
 async function loadPast() {
   if (!(await pinOk())) return say("PIN មិនត្រឹមត្រូវ");
   const all = new Map();
-  for (const name of ["contacts.vcf", "sms.csv", "calls.csv", "chat.json", ...items.filter((i) => i.name.startsWith("import-tg-")).map((i) => i.name)]) {
+  for (const name of new Set(["contacts.vcf", "sms.csv", "calls.csv", "chat.json", ...items.filter((i) => i.name.startsWith("import-tg-")).map((i) => i.name)])) {
     const list = items.filter((i) => i.name === name).sort((a, b) => b.t - a.t);
     for (let k = 0; k < list.length; k++)
-      for (const r of rows(name, await readText(list[k]))) if (!all.has(r)) all.set(r, k > 0);
+      for (const r of rows(name, await readText(list[k]))) if (!all.has(r.key || r)) all.set(r.key || r, [r.line || r, k > 0]);
   }
-  past = [...all];
+  past = [...all.values()];
   drawMedia();
   say("សរុប " + past.length + " · 🗑 = គ្មានក្នុង backup ចុងក្រោយ");
   drawPast();
@@ -246,19 +247,17 @@ $("tgfile").onchange = () => {
     const txt = (t) => Array.isArray(t) ? t.map((x) => typeof x === "string" ? x : x.text || "").join("") : (t || "");
     let n = 0;
     for (const c of chats) {
-      const out = [];
-      for (const m of c.messages || []) {
-        if (m.type !== "message") continue;
-        const body = txt(m.text);
-        if (!body && !m.photo && !m.file) continue;
-        out.push("💬 Telegram | " + (c.name || "ឆាត") + " | " + (m.from || "?") + ": " + (body || "[ឯកសារ/រូប មិនបានភ្ជាប់]") + " · " + (m.date || ""));
-      }
+      const cid = String(c.id ?? c.name ?? "chat");
+      const out = (c.messages || []).filter((m) => m.type === "message" && (txt(m.text) || m.photo || m.file)).map((m) => ({
+        app: "telegram", conversation_id: cid, conversation_name: c.name || "ឆាត",
+        message_id: m.id, from: m.from || "?", text: txt(m.text), timestamp: m.date || "",
+        type: m.photo ? "image" : m.file ? "file" : "text",
+        media_files: [m.photo, m.file].filter(Boolean),
+        reply_to: m.reply_to_message_id ?? null, metadata: { edited: m.edited ?? null }, source_file: f.name,
+      }));
       if (!out.length) continue;
-      const last = c.messages.at(-1)?.id ?? 0;
-      const name = "import-tg-" + [c.id ?? "x", last, (c.name || "chat").replace(/[^\p{L}\p{M}\p{N}_-]/gu, "_").slice(0, 40)].join("-") + ".json";
-      if (items.some((i) => i.name === name)) continue;
-      await backup(name, new Blob([JSON.stringify(out)], { type: "application/json" }));
-      n += out.length;
+      const name = "import-tg-" + cid.replace(/[^\p{L}\p{M}\p{N}_-]/gu, "_").slice(0, 60) + ".json";
+      if (await backup(name, new Blob([JSON.stringify(out)], { type: "application/json" }))) n += out.length;
     }
     await refresh();
     say("✔ នាំចូល Telegram សារ " + n);
