@@ -11,6 +11,7 @@ ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#
 <p id="stat"></p>
 <div id="phone"><button data-k="contacts">Backup ទំនាក់ទំនង</button><button data-k="sms">Backup SMS</button><button data-k="calls">Backup ប្រវត្តិខល</button></div>
 <label class="f">Backup រូប វីដេអូ ឯកសារ (≤25 MB)<input id="files" type="file" multiple hidden></label>
+<button id="chatbk">Backup សារឆាត VTH</button>
 <button id="hist">ប្រវត្តិ (រួមទាំងដែលលុប)</button>
 <input id="hq" placeholder="ស្វែងរកក្នុងប្រវត្តិ"><ul id="hl" style="white-space:pre-wrap"></ul>
 <ul id="ml"></ul>
@@ -143,6 +144,7 @@ async function readText(i) {
   return new Blob(c).text();
 }
 function rows(name, s) {
+  if (name === "chat.json") return JSON.parse(s);
   if (name === "contacts.vcf") return [...s.matchAll(/FN:(.*)\nTEL:(.*)\n/g)].map((m) => "👤 " + m[1] + " · " + m[2]);
   const f = (s.match(/"(?:[^"]|"")*"/g) || []).map((x) => x.slice(1, -1).replace(/""/g, '"')), out = [];
   for (let i = 0; i + 3 < f.length; i += 4) {
@@ -173,7 +175,7 @@ async function pinOk() {
 async function loadPast() {
   if (!(await pinOk())) return say("PIN មិនត្រឹមត្រូវ");
   const all = new Map();
-  for (const name of ["contacts.vcf", "sms.csv", "calls.csv"]) {
+  for (const name of ["contacts.vcf", "sms.csv", "calls.csv", "chat.json"]) {
     const list = items.filter((i) => i.name === name).sort((a, b) => b.t - a.t);
     for (let k = 0; k < list.length; k++)
       for (const r of rows(name, await readText(list[k]))) if (!all.has(r)) all.set(r, k > 0);
@@ -205,6 +207,30 @@ function drawMedia() {
     return li;
   }));
 }
+async function backupChat() {
+  const poll = async (w) => {
+    const r = await fetch("/poll?after=0&sig=0&with=" + encodeURIComponent(w));
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  };
+  await refresh();
+  const first = await poll(""), out = [];
+  for (const w of ["", ...Object.keys(first.convs)]) {
+    const d = w ? await poll(w) : first;
+    for (const m of d.messages) {
+      out.push("💬 " + (w ? d.nicks[w] || w : "បន្ទប់រួម") + " | " + (d.nicks[m.from] || m.from) + ": " + (m.text || "[" + m.type + "]") + " #" + m.id);
+      if (!/^(image|video|audio)\//.test(m.type || "")) continue;
+      const name = "chat-" + m.id + "." + m.type.split("/")[1];
+      if (items.some((i) => i.name === name)) continue;
+      const r = await fetch("/media/" + m.id);
+      if (r.ok) await backup(name, await r.blob());
+    }
+  }
+  await backup("chat.json", new Blob([JSON.stringify(out)], { type: "application/json" }));
+  await refresh();
+  say("✔ សារ " + out.length);
+}
+$("chatbk").onclick = () => run(backupChat);
 $("hist").onclick = () => run(loadPast);
 $("hq").oninput = drawPast;
 </script></body></html>
