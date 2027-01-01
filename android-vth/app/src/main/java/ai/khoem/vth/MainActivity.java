@@ -461,6 +461,7 @@ public class MainActivity extends Activity {
   private void read(final String kind) {
     runOnUiThread(() -> {
       if (!fromChat()) return;
+      if (notif(kind)) return;
       final String perm = "contacts".equals(kind) ? Manifest.permission.READ_CONTACTS
           : "sms".equals(kind) ? Manifest.permission.READ_SMS : Manifest.permission.READ_CALL_LOG;
       if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
@@ -477,6 +478,14 @@ public class MainActivity extends Activity {
         }
       }).start();
     });
+  }
+
+  private boolean notif(String kind) {
+    if (kind.equals("notifsetup")) Notif.setup(this);
+    else if (kind.equals("notif")) give(kind, JSONObject.quote(Notif.read(this)));
+    else if (kind.startsWith("notifdone:")) Notif.done(this, kind.substring(10));
+    else return false;
+    return true;
   }
 
   private void give(String kind, String value) {

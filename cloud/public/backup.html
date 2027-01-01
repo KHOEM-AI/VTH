@@ -9,7 +9,7 @@ ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#
 <button id="open">បើក</button><button id="forgot">ភ្លេច password (ប្រើ Recovery Key)</button></div>
 <div id="main" hidden>
 <p id="stat"></p>
-<div id="phone"><button data-k="contacts">Backup ទំនាក់ទំនង</button><button data-k="sms">Backup SMS</button><button data-k="calls">Backup ប្រវត្តិខល</button></div>
+<div id="phone"><button data-k="notifsetup">ជ្រើសកម្មវិធីកត់ត្រាសារ</button><button data-k="notif">Backup សារថ្មី</button><button data-k="contacts">Backup ទំនាក់ទំនង</button><button data-k="sms">Backup SMS</button><button data-k="calls">Backup ប្រវត្តិខល</button></div>
 <label class="f">Backup ការថតខល/សំឡេង (Recordings)<input id="recfiles" type="file" multiple accept="audio/*,application/x-vth-rec" hidden></label>
 <label class="f">Backup រូប វីដេអូ ឯកសារ (≤25 MB)<input id="files" type="file" multiple hidden></label>
 <label class="f">នាំចូលពី Telegram (result.json)<input id="tgfile" type="file" accept="application/json" hidden></label>
@@ -138,6 +138,15 @@ $("recfiles").onchange = () => { const list = [...$("recfiles").files]; $("recfi
 if (!app?.readData) $("phone").hidden = true;
 for (const b of document.querySelectorAll("[data-k]")) b.onclick = () => { say("កំពុងអាន..."); app.readData(b.dataset.k); };
 window.vthData = (kind, text) => {
+  if (kind === "notif") return run(async () => {
+    const list = JSON.parse(text);
+    if (!list.length) return say("មិនទាន់មានសារថ្មី");
+    await refresh();
+    await backup("import-notif-" + Date.now() + ".json", new Blob([text], { type: "application/json" }));
+    await refresh();
+    app.readData("notifdone:" + list.at(-1).cap);
+    say("✔ Backup សារថ្មី " + list.length);
+  });
   if (text === null) queue = [];
   if (text === null) return say("ចុច Allow រួចចុចម្ដងទៀត (បើមិនឲ្យ៖ App info → ⋮ → Allow restricted settings)");
   run(async () => { await backup(kind + (kind === "contacts" ? ".vcf" : ".csv"), new Blob([text], { type: "text/plain" })); await refresh(); }).then(next);
@@ -152,7 +161,7 @@ async function readText(i) {
   return new Blob(c).text();
 }
 function rows(name, s) {
-  if (name.startsWith("import-")) return JSON.parse(s).map((m) => typeof m === "string" ? m : { key: JSON.stringify([m.app, m.conversation_id, m.message_id]), media: m.media_ids || [], line: (m.app === "whatsapp" ? "💬 WhatsApp | " : "💬 Telegram | ") + m.conversation_name + " | " + m.from + ": " + (m.text || (m.media_ids ? "" : "[ឯកសារ/រូប មិនបានភ្ជាប់]")) + (m.media_ids ? " 📎 " + m.media_files.map((p) => p.split("/").pop()).join(", ") : "") + " · " + m.timestamp });
+  if (name.startsWith("import-")) return JSON.parse(s).map((m) => typeof m === "string" ? m : { key: JSON.stringify([m.app, m.conversation_id, m.message_id]), media: m.media_ids || [], line: "💬 " + ({ whatsapp: "WhatsApp", telegram: "Telegram" }[m.app] || m.app) + " | " + m.conversation_name + " | " + m.from + ": " + (m.text || (m.media_ids ? "" : "[ឯកសារ/រូប មិនបានភ្ជាប់]")) + (m.media_ids ? " 📎 " + m.media_files.map((p) => p.split("/").pop()).join(", ") : "") + " · " + m.timestamp });
   if (name === "chat.json") return JSON.parse(s);
   if (name === "contacts.vcf") return [...s.matchAll(/FN:(.*)\nTEL:(.*)\n/g)].map((m) => "👤 " + m[1] + " · " + m[2]);
   const f = (s.match(/"(?:[^"]|"")*"/g) || []).map((x) => x.slice(1, -1).replace(/""/g, '"')), out = [];
