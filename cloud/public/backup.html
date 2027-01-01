@@ -15,7 +15,8 @@ ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#
 <script>
 const $ = (id) => document.getElementById(id), enc = new TextEncoder(), dec = new TextDecoder();
 const PART = 1000000, MAX = 25 * 1024 * 1024, app = window.VTHApp;
-let master, aes, mac, items = [];
+let master, aes, mac, items = [], queue = [];
+const next = () => { const k = queue.shift(); if (k) app.readData(k); };
 const say = (t) => { $("msg").textContent = t; };
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 const b64 = (b) => { let s = ""; const a = new Uint8Array(b); for (let i = 0; i < a.length; i += 32768) s += String.fromCharCode(...a.subarray(i, i + 32768)); return btoa(s); };
@@ -45,6 +46,7 @@ async function ready(raw) {
   aes = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
   mac = await crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   $("lock").hidden = true; $("main").hidden = false; say(""); await refresh();
+  if (app?.readData) { queue = ["contacts", "sms", "calls"].filter((k) => items.some((i) => i.name.startsWith(k + "."))); next(); }
 }
 async function unlock(recovery) {
   const { key } = await (await api("list")).json();
@@ -113,12 +115,9 @@ async function restore(i) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob); a.download = i.name; a.click(); say("✔");
 }
-let busy = false;
-async function run(job) {
-  if (busy) return;
-  busy = true;
-  try { await job(); } catch (e) { say("✘ " + e.message); }
-  busy = false;
+let chain = Promise.resolve();
+function run(job) {
+  return chain = chain.then(job).catch((e) => say("✘ Backup បរាជ័យ៖ " + e.message));
 }
 $("open").onclick = () => run(() => unlock(false));
 $("forgot").onclick = () => run(() => unlock(true));
@@ -127,7 +126,8 @@ $("files").onchange = () => { const list = [...$("files").files]; $("files").val
 if (!app?.readData) $("phone").hidden = true;
 for (const b of document.querySelectorAll("[data-k]")) b.onclick = () => { say("កំពុងអាន..."); app.readData(b.dataset.k); };
 window.vthData = (kind, text) => {
+  if (text === null) queue = [];
   if (text === null) return say("ចុច Allow រួចចុចម្ដងទៀត (បើមិនឲ្យ៖ App info → ⋮ → Allow restricted settings)");
-  run(async () => { await backup(kind + (kind === "contacts" ? ".vcf" : ".csv"), new Blob([text], { type: "text/plain" })); await refresh(); });
+  run(async () => { await backup(kind + (kind === "contacts" ? ".vcf" : ".csv"), new Blob([text], { type: "text/plain" })); await refresh(); }).then(next);
 };
 </script></body></html>
