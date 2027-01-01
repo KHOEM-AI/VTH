@@ -99,7 +99,7 @@ function show() {
 async function backup(name, blob) {
   if (blob.size > MAX) throw new Error(name + "៖ ធំជាង 25 MB");
   const data = await blob.arrayBuffer(), id = hex(await crypto.subtle.sign("HMAC", mac, data));
-  if (items.some((i) => i.id === id)) return say(name + "៖ មានរួចហើយ");
+  if (items.some((i) => i.id === id)) return void say(name + "៖ មានរួចហើយ");
   const parts = Math.max(1, Math.ceil(data.byteLength / PART));
   for (let n = 0; n < parts; n++) {
     say(`${name} ${n + 1}/${parts}`);
@@ -253,7 +253,7 @@ $("tgfile").onchange = () => {
         message_id: m.id, from: m.from || "?", text: txt(m.text), timestamp: m.date || "",
         type: m.photo ? "image" : m.file ? "file" : "text",
         media_files: [m.photo, m.file].filter(Boolean),
-        reply_to: m.reply_to_message_id ?? null, metadata: { edited: m.edited ?? null }, source_file: f.name,
+        reply_to: m.reply_to_message_id ?? null, metadata: { edited: m.edited ?? null },
       }));
       if (!out.length) continue;
       const name = "import-tg-" + cid.replace(/[^\p{L}\p{M}\p{N}_-]/gu, "_").slice(0, 60) + ".json";
