@@ -15,11 +15,20 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.7" }
-      - run: gradle -p android-vth assembleDebug
+      - name: Build signed APK
+        env:
+          KEYSTORE: ${{ secrets.VTH_KEYSTORE }}
+          VTH_KEYSTORE_PASSWORD: ${{ secrets.VTH_KEYSTORE_PASSWORD }}
+        run: |
+          export VTH_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          echo "$KEYSTORE" | base64 -d > "$VTH_KEYSTORE_FILE"
+          gradle -p android-vth assembleRelease
+          "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs android-vth/app/build/outputs/apk/release/app-release.apk
+          rm "$VTH_KEYSTORE_FILE"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android-vth/app/build/outputs/apk/debug/app-debug.apk vth.apk
+          cp android-vth/app/build/outputs/apk/release/app-release.apk vth.apk
           gh release view vth-apk-latest || gh release create vth-apk-latest --title "VTH APK" --notes "Test build"
           gh release upload vth-apk-latest vth.apk --clobber
