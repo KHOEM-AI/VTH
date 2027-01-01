@@ -25,6 +25,9 @@
     <service android:name=".CallService" android:exported="false" android:foregroundServiceType="specialUse">
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="incoming chat calls"/>
     </service>
+    <service android:name=".Push" android:exported="false">
+      <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT"/></intent-filter>
+    </service>
     <receiver android:name=".CallService$Boot" android:exported="false">
       <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
     </receiver>

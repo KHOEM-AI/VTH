@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "23686372021",
+    "project_id": "vth-chat-be11c",
+    "storage_bucket": "vth-chat-be11c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:23686372021:android:a8880417ffc46bce6ffcfc",
+        "android_client_info": {
+          "package_name": "ai.khoem.vth"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBVkQnrf5DHG6gT7ZYVjzR1nqsSXeVvq2o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

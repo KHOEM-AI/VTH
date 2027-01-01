@@ -3,6 +3,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, name TEXT, exp INTEGER)",
   "CREATE TABLE IF NOT EXISTS msgs(id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT, text TEXT, type TEXT, data BLOB)",
   "CREATE TABLE IF NOT EXISTS push(endpoint TEXT PRIMARY KEY, name TEXT)",
+  "CREATE TABLE IF NOT EXISTS fcm(token TEXT PRIMARY KEY, name TEXT)",
   "CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT)",
   "CREATE TABLE IF NOT EXISTS signals(id INTEGER PRIMARY KEY AUTOINCREMENT, dest TEXT, sender TEXT, data TEXT)",
   "CREATE TABLE IF NOT EXISTS seen(name TEXT PRIMARY KEY, t INTEGER)",
@@ -63,7 +64,39 @@ async function vapid(db) {
   }
   return JSON.parse(row.v);
 }
+// ---- Firebase: wakes the Android app. The service account key is kept in the database. ----
+let access = null;
+async function fcmAccess(key) {
+  if (access && access.exp > Date.now()) return access.token;
+  const now = Math.floor(Date.now() / 1000);
+  const der = Uint8Array.from(atob(key.private_key.replace(/-----[^-]+-----|\s/g, "")), (c) => c.charCodeAt(0));
+  const signer = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const data = b64(JSON.stringify({ alg: "RS256", typ: "JWT" })) + "." + b64(JSON.stringify({ iss: key.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 }));
+  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", signer, new TextEncoder().encode(data));
+  const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: data + "." + b64(sig) }) });
+  if (!r.ok) throw new Error("google auth " + r.status);
+  access = { token: (await r.json()).access_token, exp: Date.now() + 3e6 };
+  return access.token;
+}
+async function wakeApps(db, dest) {
+  const tokens = (await db("SELECT token FROM fcm WHERE name=?", dest).all()).results;
+  const row = tokens.length && await db("SELECT v FROM kv WHERE k='fcmkey'").first();
+  if (!row) return [];
+  const key = JSON.parse(row.v), auth = "Bearer " + await fcmAccess(key);
+  return Promise.all(tokens.map(async ({ token }) => {
+    const r = await fetch("https://fcm.googleapis.com/v1/projects/" + key.project_id + "/messages:send", {
+      method: "POST", headers: { Authorization: auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ message: { token, data: { check: "1" }, android: { priority: "HIGH", ttl: "60s" } } }),
+    });
+    if (r.status === 404) await db("DELETE FROM fcm WHERE token=?", token).run();
+    return r.status === 200 ? 201 : r.status;
+  }));
+}
 async function ringPhones(db, dest, origin) {
+  const [app, web] = await Promise.all([wakeApps(db, dest).catch((e) => [String(e.message)]), webPush(db, dest, origin)]);
+  return [...app, ...(web || [])];
+}
+async function webPush(db, dest, origin) {
   const subs = (await db("SELECT endpoint FROM push WHERE name=?", dest).all()).results;
   if (!subs.length) return;
   const { jwk, key } = await vapid(db);
@@ -87,6 +120,15 @@ export default {
       const r = await db("INSERT INTO limits VALUES(?1,1,?2) ON CONFLICT(k) DO UPDATE SET n=CASE WHEN reset<?3 THEN 1 ELSE n+1 END, reset=CASE WHEN reset<?3 THEN ?2 ELSE reset END RETURNING n", k, now + ms, now).first();
       return r.n > max;
     };
+    if (req.method === "POST" && path === "/fcm-setup") {
+      const given = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(req.headers.get("x-setup") || "")));
+      if (given !== "237c4454017c60d3972d4fdd83ebb72e5b3bb4c1245d1d90cf6f956e18b9496d") return json({}, 403);
+      const k = await req.json().catch(() => null);
+      if (!k?.private_key || !k.client_email || !k.project_id) return json({ error: "bad key" }, 400);
+      await fcmAccess(k);
+      await db("INSERT INTO kv VALUES('fcmkey',?1) ON CONFLICT(k) DO UPDATE SET v=?1", JSON.stringify(k)).run();
+      return json({ ok: true });
+    }
     if (req.method === "POST" && req.headers.get("origin") && req.headers.get("origin") !== url.origin) return json({}, 403);
     const token = /(?:^|; )s=([a-f0-9]+)/.exec(req.headers.get("cookie") || "")?.[1] || "";
     const name = (await db("SELECT name FROM sessions WHERE token=? AND exp>?", token, now).first())?.name;
@@ -217,6 +259,12 @@ export default {
       const nick = await db("SELECT nick FROM nicks WHERE name=?", c.from).first();
       return json({ from: nick?.nick || c.from, id: c.from, video: c.video, t: c.t, last });
     }
+    if (path === "/fcm" && req.method === "POST") {
+      const t = String((await req.json().catch(() => ({}))).token || "");
+      if (!/^[\w:.-]{20,500}$/.test(t)) return json({}, 400);
+      await db("INSERT INTO fcm VALUES(?1,?2) ON CONFLICT(token) DO UPDATE SET name=?2", t, name).run();
+      return json({});
+    }
     if (path === "/subscribe" && req.method === "POST") {
       const endpoint = String((await req.json().catch(() => ({}))).endpoint || "");
       if (endpoint.length > 1000 || !PUSH_HOSTS.test(endpoint)) return json({ error: "bad endpoint" }, 400);
@@ -227,7 +275,7 @@ export default {
     if (req.method !== "POST") return json({}, 404);
 
     if (path === "/logout") {
-      await env.DB.batch([db("DELETE FROM sessions WHERE name=?", name), db("DELETE FROM seen WHERE name=?", name), db("DELETE FROM push WHERE name=?", name)]);
+      await env.DB.batch([db("DELETE FROM sessions WHERE name=?", name), db("DELETE FROM seen WHERE name=?", name), db("DELETE FROM push WHERE name=?", name), db("DELETE FROM fcm WHERE name=?", name)]);
       return json({}, 200, { "Set-Cookie": "s=; Path=/; Max-Age=0" });
     }
     if (path === "/avatar") {
@@ -346,7 +394,7 @@ export default {
         db("DELETE FROM msgs WHERE id IN (" + IN_CONV + " ORDER BY m.id DESC LIMIT -1 OFFSET ?)", conv, KEEP),
         ...["dm", "reacts", "replies"].map((t) => db("DELETE FROM " + t + " WHERE msg NOT IN (SELECT id FROM msgs)")),
       ]);
-      const to = other ? [other] : (await db("SELECT DISTINCT name FROM push WHERE name<>?1 AND name NOT IN (SELECT name FROM blocks WHERE target=?1)", name).all()).results.map((x) => x.name);
+      const to = other ? [other] : (await db("SELECT name FROM (SELECT name FROM push UNION SELECT name FROM fcm) WHERE name<>?1 AND name NOT IN (SELECT name FROM blocks WHERE target=?1)", name).all()).results.map((x) => x.name);
       await Promise.allSettled(to.map((u) => ringPhones(db, u, url.origin)));
       return json({});
     }
