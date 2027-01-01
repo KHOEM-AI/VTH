@@ -13,6 +13,7 @@ ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#
 <label class="f">Backup ការថតខល/សំឡេង (Recordings)<input id="recfiles" type="file" multiple accept="audio/*,application/x-vth-rec" hidden></label>
 <label class="f">Backup រូប វីដេអូ ឯកសារ (≤25 MB)<input id="files" type="file" multiple hidden></label>
 <label class="f">នាំចូលពី Telegram (result.json)<input id="tgfile" type="file" accept="application/json" hidden></label>
+<label class="f">ភ្ជាប់ Media ពី Telegram<input id="tgmedia" type="file" multiple hidden></label>
 <button id="chatbk">Backup សារឆាត VTH</button>
 <button id="hist">ប្រវត្តិ (រួមទាំងដែលលុប)</button>
 <input id="hq" placeholder="ស្វែងរកក្នុងប្រវត្តិ"><ul id="hl" style="white-space:pre-wrap"></ul>
@@ -148,7 +149,7 @@ async function readText(i) {
   return new Blob(c).text();
 }
 function rows(name, s) {
-  if (name.startsWith("import-tg-")) return JSON.parse(s).map((m) => typeof m === "string" ? m : { key: JSON.stringify([m.app, m.conversation_id, m.message_id]), line: "💬 Telegram | " + m.conversation_name + " | " + m.from + ": " + (m.text || "[ឯកសារ/រូប មិនបានភ្ជាប់]") + " · " + m.timestamp });
+  if (name.startsWith("import-tg-")) return JSON.parse(s).map((m) => typeof m === "string" ? m : { key: JSON.stringify([m.app, m.conversation_id, m.message_id]), line: "💬 Telegram | " + m.conversation_name + " | " + m.from + ": " + (m.text || (m.media_ids ? "" : "[ឯកសារ/រូប មិនបានភ្ជាប់]")) + (m.media_ids ? " 📎 " + m.media_files.map((p) => p.split("/").pop()).join(", ") : "") + " · " + m.timestamp });
   if (name === "chat.json") return JSON.parse(s);
   if (name === "contacts.vcf") return [...s.matchAll(/FN:(.*)\nTEL:(.*)\n/g)].map((m) => "👤 " + m[1] + " · " + m[2]);
   const f = (s.match(/"(?:[^"]|"")*"/g) || []).map((x) => x.slice(1, -1).replace(/""/g, '"')), out = [];
@@ -257,10 +258,55 @@ $("tgfile").onchange = () => {
       }));
       if (!out.length) continue;
       const name = "import-tg-" + cid.replace(/[^\p{L}\p{M}\p{N}_-]/gu, "_").slice(0, 60) + ".json";
+      const prev = items.filter((i) => i.name === name).sort((a, b) => b.t - a.t)[0];
+      if (prev) {
+        const old = new Map(JSON.parse(await readText(prev)).filter((m) => m.media_ids).map((m) => [m.message_id, m.media_ids]));
+        for (const m of out) if (old.has(m.message_id)) m.media_ids = old.get(m.message_id);
+      }
       if (await backup(name, new Blob([JSON.stringify(out)], { type: "application/json" }))) n += out.length;
     }
     await refresh();
     say("✔ នាំចូល Telegram សារ " + n);
+  });
+};
+$("tgmedia").onchange = () => {
+  const files = [...$("tgmedia").files];
+  $("tgmedia").value = "";
+  if (!files.length) return;
+  run(async () => {
+    await refresh();
+    const byName = new Map(files.map((f) => [f.name, f])), chats = [], refs = new Map(), done = new Set();
+    for (const name of new Set(items.filter((i) => i.name.startsWith("import-tg-")).map((i) => i.name))) {
+      const last = items.filter((i) => i.name === name).sort((a, b) => b.t - a.t)[0];
+      chats.push([name, JSON.parse(await readText(last))]);
+    }
+    for (const [, list] of chats) for (const m of list) for (const p of m.media_files || []) {
+      const b = p.split("/").pop();
+      if (!refs.has(b)) refs.set(b, new Set());
+      refs.get(b).add(JSON.stringify([m.conversation_id, p]));
+    }
+    let linked = 0, skipped = 0, missing = 0;
+    for (const [name, list] of chats) {
+      let changed = false;
+      for (const m of list) {
+        for (const p of m.media_files || []) {
+          const b = p.split("/").pop(), f = byName.get(b);
+          if (!f) continue;
+          if (refs.get(b).size > 1 || f.size > MAX || (m.type === "image" && !f.type.startsWith("image/"))) { skipped++; continue; }
+          const id = hex(await crypto.subtle.sign("HMAC", mac, await f.arrayBuffer()));
+          if (!done.has(id)) {
+            try { await backup("tg-" + m.conversation_id + "-" + m.message_id + "-" + b, f); }
+            catch (e) { await api("delete?id=" + id, { method: "POST" }); throw e; }
+            done.add(id);
+          }
+          if (!(m.media_ids || []).includes(id)) { m.media_ids = [...(m.media_ids || []), id]; changed = true; linked++; }
+        }
+        if (m.media_files?.length && !m.media_ids) missing++;
+      }
+      if (changed) await backup(name, new Blob([JSON.stringify(list)], { type: "application/json" }));
+    }
+    await refresh();
+    say("✔ ភ្ជាប់ " + linked + " · រំលង " + skipped + " · សារនៅខ្វះ Media " + missing);
   });
 };
 $("hist").onclick = () => run(loadPast);
