@@ -159,7 +159,18 @@ function drawPast() {
     return li;
   }));
 }
+async function pinOk() {
+  const tag = async (t) => hex(await crypto.subtle.sign("HMAC", mac, enc.encode(t)));
+  const key = "vthPin:" + (await tag("pin-id")).slice(0, 16), saved = localStorage.getItem(key);
+  const pin = prompt(saved ? "វាយ PIN 6 ខ្ទង់" : "បង្កើត PIN 6 ខ្ទង់") || "";
+  if (!/^\d{6}$/.test(pin)) return false;
+  if (saved) return saved === await tag("pin:" + pin);
+  if (prompt("វាយ PIN ម្ដងទៀត") !== pin) return false;
+  localStorage.setItem(key, await tag("pin:" + pin));
+  return true;
+}
 async function loadPast() {
+  if (!(await pinOk())) return say("PIN មិនត្រឹមត្រូវ");
   const all = new Map();
   for (const name of ["contacts.vcf", "sms.csv", "calls.csv"]) {
     const list = items.filter((i) => i.name === name).sort((a, b) => b.t - a.t);
