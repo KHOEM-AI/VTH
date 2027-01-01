@@ -3,6 +3,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, name TEXT, exp INTEGER)",
   "CREATE TABLE IF NOT EXISTS msgs(id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT, text TEXT, type TEXT, data BLOB)",
   "CREATE TABLE IF NOT EXISTS push(endpoint TEXT PRIMARY KEY, name TEXT)",
+  "CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY, v TEXT)",
   "CREATE TABLE IF NOT EXISTS fcm(token TEXT PRIMARY KEY, name TEXT)",
   "CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT)",
   "CREATE TABLE IF NOT EXISTS signals(id INTEGER PRIMARY KEY AUTOINCREMENT, dest TEXT, sender TEXT, data TEXT)",
@@ -148,6 +149,8 @@ export default {
       const row = await db("SELECT name FROM ids WHERE id=?", id).first();
       let user;
       if (reg) {
+        const invite = (await db("SELECT v FROM config WHERE k='INVITE'").first())?.v;
+        if (!invite || String(b.invite || "").trim().toLowerCase() !== invite.toLowerCase()) return json({ error: "លេខកូដអញ្ជើញមិនត្រឹមត្រូវ" }, 403);
         if (pw.length < 8) return json({ error: "password យ៉ាងតិច 8 តួ" }, 400);
         if (row) return json({ error: "គណនីនេះមានរួចហើយ សូមចុច ចូល" }, 409);
         const base = nickOf(id);
