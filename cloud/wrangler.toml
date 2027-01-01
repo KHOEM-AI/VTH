@@ -9,3 +9,8 @@ directory = "./public"
 binding = "DB"
 database_name = "vth-chat"
 database_id = "256a39fd-f150-4cb4-9286-df51e751c8b9"
+
+
+[[previews.d1_databases]]
+binding = "DB"
+database_id = "256a39fd-f150-4cb4-9286-df51e751c8b9"
