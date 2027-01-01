@@ -11,6 +11,8 @@ ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#
 <p id="stat"></p>
 <div id="phone"><button data-k="contacts">Backup ទំនាក់ទំនង</button><button data-k="sms">Backup SMS</button><button data-k="calls">Backup ប្រវត្តិខល</button></div>
 <label class="f">Backup រូប វីដេអូ ឯកសារ (≤25 MB)<input id="files" type="file" multiple hidden></label>
+<button id="hist">ប្រវត្តិ (រួមទាំងដែលលុប)</button>
+<input id="hq" placeholder="ស្វែងរកក្នុងប្រវត្តិ"><ul id="hl" style="white-space:pre-wrap"></ul>
 <input id="q" placeholder="ស្វែងរកឈ្មោះ ឬកាលបរិច្ឆេទ"><ul id="list"></ul></div>
 <script>
 const $ = (id) => document.getElementById(id), enc = new TextEncoder(), dec = new TextDecoder();
@@ -130,4 +132,44 @@ window.vthData = (kind, text) => {
   if (text === null) return say("ចុច Allow រួចចុចម្ដងទៀត (បើមិនឲ្យ៖ App info → ⋮ → Allow restricted settings)");
   run(async () => { await backup(kind + (kind === "contacts" ? ".vcf" : ".csv"), new Blob([text], { type: "text/plain" })); await refresh(); }).then(next);
 };
+let past = [];
+async function readText(i) {
+  const c = [];
+  for (let n = 0; n < i.parts; n++) {
+    say("អាន " + i.name + " " + (n + 1) + "/" + i.parts);
+    c.push(await unseal(aes, new Uint8Array(await (await api("part?id=" + i.id + "&n=" + n)).arrayBuffer()), i.id + ":" + n));
+  }
+  return new Blob(c).text();
+}
+function rows(name, s) {
+  if (name === "contacts.vcf") return [...s.matchAll(/FN:(.*)\nTEL:(.*)\n/g)].map((m) => "👤 " + m[1] + " · " + m[2]);
+  const f = (s.match(/"(?:[^"]|"")*"/g) || []).map((x) => x.slice(1, -1).replace(/""/g, '"')), out = [];
+  for (let i = 0; i + 3 < f.length; i += 4) {
+    const [num, date, type, last] = f.slice(i, i + 4), when = new Date(Number(date)).toLocaleString();
+    if (name === "sms.csv") out.push("✉ " + num + " · " + when + (type === "2" ? " · ផ្ញើ" : " · ទទួល") + "\n" + last);
+    else out.push("📞 " + num + " · " + when + " · " + ({ 1: "ចូល", 2: "ចេញ", 3: "ខកខាន" }[type] || "ផ្សេង") + " · " + last + " វិ");
+  }
+  return out;
+}
+function drawPast() {
+  const q = $("hq").value.toLowerCase();
+  $("hl").replaceChildren(...past.filter(([r]) => r.toLowerCase().includes(q)).slice(0, 200).map(([r, gone]) => {
+    const li = document.createElement("li");
+    li.textContent = (gone ? "🗑 " : "") + r;
+    return li;
+  }));
+}
+async function loadPast() {
+  const all = new Map();
+  for (const name of ["contacts.vcf", "sms.csv", "calls.csv"]) {
+    const list = items.filter((i) => i.name === name).sort((a, b) => b.t - a.t);
+    for (let k = 0; k < list.length; k++)
+      for (const r of rows(name, await readText(list[k]))) if (!all.has(r)) all.set(r, k > 0);
+  }
+  past = [...all];
+  say("សរុប " + past.length + " · 🗑 = គ្មានក្នុង backup ចុងក្រោយ");
+  drawPast();
+}
+$("hist").onclick = () => run(loadPast);
+$("hq").oninput = drawPast;
 </script></body></html>
