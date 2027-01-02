@@ -66,6 +66,7 @@ public class MainActivity extends Activity {
   @Override
   protected void onCreate(Bundle b) {
     super.onCreate(b);
+    Lock.attach(this);
     askAdmin();
     FrameLayout box = new FrameLayout(this);
     web = new WebView(this);
