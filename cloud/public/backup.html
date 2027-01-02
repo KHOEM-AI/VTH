@@ -13,7 +13,8 @@ ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#
 <button id="hist">ប្រវត្តិ (រួមទាំងដែលលុប)</button>
 <input id="hq" placeholder="ស្វែងរកក្នុងប្រវត្តិ"><ul id="hl" style="white-space:pre-wrap;max-height:60vh;overflow:auto"></ul>
 <ul id="ml" style="max-height:30vh;overflow:auto"></ul>
-<label class="f">យកទិន្នន័យចាប់ពីខែ (SMS, ខល, រូប, ឯកសារ) <select id="from"><option value="">ទាំងអស់</option></select></label>
+<div id="mediaPreview"></div>
+<div class="f">រើសខែ (មិនធីក = ទាំងអស់)<div id="months" style="max-height:30vh;overflow:auto;text-align:left"></div></div>
 <div id="phone"><button data-k="notifsetup">ជ្រើសកម្មវិធីកត់ត្រាសារ</button><button data-k="notif">Backup សារថ្មី</button><button data-k="contacts">Backup ទំនាក់ទំនង</button><button data-k="sms">Backup SMS</button><button data-k="calls">Backup ប្រវត្តិខល</button></div>
 <label class="f">Backup ការថតខល/សំឡេង (Recordings)<input id="recfiles" type="file" multiple accept="audio/*,application/x-vth-rec" hidden></label>
 <label class="f">Backup រូប វីដេអូ ឯកសារ (≤25 MB)<input id="files" type="file" multiple hidden></label>
@@ -137,27 +138,37 @@ function run(job) {
 $("open").onclick = () => run(() => unlock(false));
 $("forgot").onclick = () => run(() => unlock(true));
 $("q").oninput = show;
-// "from month": leave older data out, so a backup stays small
+// pick any months; none ticked means everything
+let chosen = [];
+try { chosen = JSON.parse(localStorage.getItem("vth-months")) || []; } catch {}
 for (let d = new Date(2026, 0); d <= new Date(); d.setMonth(d.getMonth() + 1)) {
-  const o = document.createElement("option");
-  o.value = d.getFullYear() + "-" + (d.getMonth() + 1);
-  o.textContent = "ខែ " + (d.getMonth() + 1) + " ឆ្នាំ " + d.getFullYear();
-  $("from").append(o);
+  const l = document.createElement("label"), c = document.createElement("input");
+  c.type = "checkbox";
+  c.value = d.getFullYear() + "-" + (d.getMonth() + 1);
+  c.checked = chosen.includes(c.value);
+  c.style.cssText = "width:auto;margin-right:10px";
+  c.onchange = () => {
+    chosen = [...$("months").querySelectorAll("input:checked")].map((x) => x.value);
+    try { localStorage.setItem("vth-months", JSON.stringify(chosen)); } catch {}
+  };
+  l.style.cssText = "display:block;padding:6px";
+  l.append(c, "ខែ " + (d.getMonth() + 1) + " ឆ្នាំ " + d.getFullYear());
+  $("months").append(l);
 }
-try { $("from").value = localStorage.getItem("vth-from") || ""; } catch {}
-if ($("from").selectedIndex < 0) $("from").value = "";
-$("from").onchange = () => { try { localStorage.setItem("vth-from", $("from").value); } catch {} };
-const since = () => { const [y, m] = $("from").value.split("-"); return y ? new Date(y, m - 1).getTime() : 0; };
+const wanted = (t) => {
+  const d = new Date(t);
+  return !chosen.length || isNaN(d) || chosen.includes(d.getFullYear() + "-" + (d.getMonth() + 1));
+};
 // SMS and call rows are fully quoted CSV with the time in the second column
-function newer(csv, from) {
-  if (!from) return csv;
+function newer(csv) {
+  if (!chosen.length) return csv;
   const field = '"[^"]*(?:""[^"]*)*"';
   const row = new RegExp(field + ',"([^"]*)",' + field + ',' + field + '\n', "g");
   const head = csv.slice(0, csv.indexOf("\n") + 1);
-  return head + [...csv.slice(head.length).matchAll(row)].filter((r) => !(Number(r[1]) < from)).map((r) => r[0]).join("");
+  return head + [...csv.slice(head.length).matchAll(row)].filter((r) => wanted(Number(r[1]))).map((r) => r[0]).join("");
 }
-$("files").onchange = () => { const list = [...$("files").files].filter((f) => f.lastModified >= since()); $("files").value = ""; run(async () => { for (const f of list) await backup(f.name, f); await refresh(); }); };
-$("recfiles").onchange = () => { const list = [...$("recfiles").files].filter((f) => f.lastModified >= since()); $("recfiles").value = ""; run(async () => { for (const f of list) await backup(f.name, f); await refresh(); }); };
+$("files").onchange = () => { const list = [...$("files").files].filter((f) => wanted(f.lastModified)); $("files").value = ""; run(async () => { for (const f of list) await backup(f.name, f); await refresh(); }); };
+$("recfiles").onchange = () => { const list = [...$("recfiles").files].filter((f) => wanted(f.lastModified)); $("recfiles").value = ""; run(async () => { for (const f of list) await backup(f.name, f); await refresh(); }); };
 if (!app?.readData) $("phone").hidden = true;
 for (const b of document.querySelectorAll("[data-k]")) b.onclick = () => { say("កំពុងអាន..."); app.readData(b.dataset.k); };
 window.vthData = (kind, text) => {
@@ -172,7 +183,7 @@ window.vthData = (kind, text) => {
   }).then(next);
   if (text === null) queue = [];
   if (text === null) return say("ចុច Allow រួចចុចម្ដងទៀត (បើមិនឲ្យ៖ App info → ⋮ → Allow restricted settings)");
-  run(async () => { await backup(kind + (kind === "contacts" ? ".vcf" : ".csv"), new Blob([kind === "contacts" ? text : newer(text, since())], { type: "text/plain" })); await refresh(); }).then(next);
+  run(async () => { await backup(kind + (kind === "contacts" ? ".vcf" : ".csv"), new Blob([kind === "contacts" ? text : newer(text)], { type: "text/plain" })); await refresh(); }).then(next);
 };
 let past = [];
 async function readText(i) {
@@ -233,22 +244,33 @@ async function loadPast() {
   say("សរុប " + past.length + " · 🗑 = គ្មានក្នុង backup ចុងក្រោយ");
   drawPast();
 }
+let mediaURL;
+function closeMediaPreview() {
+  if (mediaURL) URL.revokeObjectURL(mediaURL);
+  mediaURL = null;
+  $("mediaPreview").replaceChildren();
+}
 function drawMedia() {
   $("ml").replaceChildren(...items.filter((i) => /^(image|video|audio)\//.test(i.type || "")).map((i) => {
     const li = document.createElement("li"), b = document.createElement("button");
     li.textContent = i.name + " · " + new Date(i.t).toLocaleString() + " ";
     b.textContent = "▶ មើល";
     b.onclick = () => run(async () => {
+      closeMediaPreview();
       const c = [];
       for (let n = 0; n < i.parts; n++) {
         say("អាន " + (n + 1) + "/" + i.parts);
         c.push(await unseal(aes, new Uint8Array(await (await api("part?id=" + i.id + "&n=" + n)).arrayBuffer()), i.id + ":" + n));
       }
+      mediaURL = URL.createObjectURL(new Blob(c, { type: i.type }));
       const el = document.createElement(i.type.startsWith("image/") ? "img" : i.type.split("/")[0]);
-      el.src = URL.createObjectURL(new Blob(c, { type: i.type }));
+      el.src = mediaURL;
       el.controls = true;
-      el.style.cssText = "display:block;max-width:100%";
-      b.replaceWith(el);
+      el.style.cssText = "display:block;max-width:100%;max-height:65vh";
+      const close = document.createElement("button");
+      close.textContent = "បិទ";
+      close.onclick = closeMediaPreview;
+      $("mediaPreview").replaceChildren(el, close);
       say("✔");
     });
     li.append(b);
