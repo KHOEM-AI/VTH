@@ -76,7 +76,15 @@ public class MainActivity extends Activity {
     final Uri d = getIntent() == null ? null : getIntent().getData();
     new Thread(new Runnable() {
       @Override public void run() {
-        final boolean local = localUp();
+        // ask Termux to start KI and the local page, then wait up to 10 seconds for it
+        boolean up = localUp();
+        if (startTermux() && !up) {
+          for (int i = 0; i < 20 && !up; i++) {
+            try { Thread.sleep(500); } catch (InterruptedException e) { break; }
+            up = localUp();
+          }
+        }
+        final boolean local = up;
         runOnUiThread(new Runnable() {
           @Override public void run() {
             if (d != null && allowedInside(d)) web.loadUrl(d.toString());
@@ -86,6 +94,28 @@ public class MainActivity extends Activity {
         });
       }
     }).start();
+  }
+
+  private static final String TERMUX_RUN = "com.termux.permission.RUN_COMMAND";
+
+  private boolean hasTermux() {
+    try { getPackageManager().getPackageInfo("com.termux", 0); return true; }
+    catch (PackageManager.NameNotFoundException e) { return false; }
+  }
+
+  private boolean startTermux() {
+    if (!hasTermux() || checkSelfPermission(TERMUX_RUN) != PackageManager.PERMISSION_GRANTED) return false;
+    try {
+      Intent i = new Intent("com.termux.RUN_COMMAND");
+      i.setClassName("com.termux", "com.termux.app.RunCommandService");
+      i.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash");
+      i.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[] { "/data/data/com.termux/files/home/VTH/start-local.sh" });
+      i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true);
+      startForegroundService(i);
+      return true;
+    } catch (Exception e) {
+      return false;
+    }
   }
 
   private static boolean localUp() {
@@ -239,6 +269,7 @@ public class MainActivity extends Activity {
     java.util.ArrayList<String> need = new java.util.ArrayList<String>();
     if (!sp.getBoolean("asked", false)) { need.add(Manifest.permission.CAMERA); need.add(Manifest.permission.RECORD_AUDIO); }
     sp.edit().putBoolean("asked", true).apply();
+    if (hasTermux() && checkSelfPermission(TERMUX_RUN) != PackageManager.PERMISSION_GRANTED) need.add(TERMUX_RUN);
     if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
       need.add(Manifest.permission.POST_NOTIFICATIONS);
     if (need.isEmpty()) askBattery(); else requestPermissions(need.toArray(new String[0]), REQ_START);
@@ -314,6 +345,9 @@ public class MainActivity extends Activity {
   @Override
   public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
     if (code == REQ_START) askBattery();
+    // first run: Termux was just allowed, so start it and reopen on the local page
+    for (int k = 0; code == REQ_START && k < perms.length && k < res.length; k++)
+      if (TERMUX_RUN.equals(perms[k]) && res[k] == PackageManager.PERMISSION_GRANTED) { recreate(); return; }
     if (code != REQ_PERM || pendingWeb == null) return;
     boolean ok = res.length > 0;
     for (int r : res) if (r != PackageManager.PERMISSION_GRANTED) ok = false;

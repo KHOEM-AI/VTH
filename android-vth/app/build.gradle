@@ -16,6 +16,6 @@ android {
   }
   buildTypes { release { signingConfig signingConfigs.release } }
   lint { checkReleaseBuilds false }
-  defaultConfig { applicationId "ai.khoem.vth"; minSdk 26; targetSdk 34; versionCode 13; versionName "2.5" }
+  defaultConfig { applicationId "ai.khoem.vth"; minSdk 26; targetSdk 34; versionCode 14; versionName "2.6" }
 }
 // Firebase Messaging is the only library: the app is otherwise only a window (WebView) around the VTH page.
