@@ -10,6 +10,9 @@ ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#
 <button id="open">បើក</button><button id="forgot">ភ្លេច password (ប្រើ Recovery Key)</button></div>
 <div id="main" hidden>
 <p id="stat"></p>
+<button id="hist">ប្រវត្តិ (រួមទាំងដែលលុប)</button>
+<input id="hq" placeholder="ស្វែងរកក្នុងប្រវត្តិ"><ul id="hl" style="white-space:pre-wrap;max-height:60vh;overflow:auto"></ul>
+<ul id="ml" style="max-height:30vh;overflow:auto"></ul>
 <div id="phone"><button data-k="notifsetup">ជ្រើសកម្មវិធីកត់ត្រាសារ</button><button data-k="notif">Backup សារថ្មី</button><button data-k="contacts">Backup ទំនាក់ទំនង</button><button data-k="sms">Backup SMS</button><button data-k="calls">Backup ប្រវត្តិខល</button></div>
 <label class="f">Backup ការថតខល/សំឡេង (Recordings)<input id="recfiles" type="file" multiple accept="audio/*,application/x-vth-rec" hidden></label>
 <label class="f">Backup រូប វីដេអូ ឯកសារ (≤25 MB)<input id="files" type="file" multiple hidden></label>
@@ -17,9 +20,6 @@ ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#
 <label class="f">ភ្ជាប់ Media ពី Telegram<input id="tgmedia" type="file" multiple hidden></label>
 <label class="f">នាំចូលពី WhatsApp (.txt)<input id="wafile" type="file" accept=".txt,text/plain" hidden></label>
 <button id="chatbk">Backup សារឆាត VTH</button>
-<button id="hist">ប្រវត្តិ (រួមទាំងដែលលុប)</button>
-<input id="hq" placeholder="ស្វែងរកក្នុងប្រវត្តិ"><ul id="hl" style="white-space:pre-wrap"></ul>
-<ul id="ml"></ul>
 <input id="q" placeholder="ស្វែងរកឈ្មោះ ឬកាលបរិច្ឆេទ"><ul id="list"></ul></div>
 <script src="/tg.js"></script>
 <script src="/wa.js"></script>
@@ -27,7 +27,7 @@ ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#
 const $ = (id) => document.getElementById(id), enc = new TextEncoder(), dec = new TextDecoder();
 const PART = 1000000, MAX = 25 * 1024 * 1024, app = window.VTHApp;
 let master, aes, mac, items = [], queue = [];
-const next = () => { const k = queue.shift(); if (k) app.readData(k); };
+const next = () => { const k = queue.shift(); if (k) app.readData(k); else if (aes) run(loadPast); };
 const say = (t) => { $("msg").textContent = t; };
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 const b64 = (b) => { let s = ""; const a = new Uint8Array(b); for (let i = 0; i < a.length; i += 32768) s += String.fromCharCode(...a.subarray(i, i + 32768)); return btoa(s); };
@@ -56,8 +56,8 @@ async function ready(raw) {
   master = raw;
   aes = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
   mac = await crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  $("lock").hidden = true; $("main").hidden = false; say(""); await refresh();
-  if (app?.readData) { queue = ["contacts", "sms", "calls"].filter((k) => items.some((i) => i.name.startsWith(k + "."))); next(); }
+  $("lock").hidden = true; $("main").hidden = false; say(""); await refresh(); run(loadPast);
+  if (app?.readData) { queue = ["contacts", "sms", "calls"].filter((k) => items.some((i) => i.name.startsWith(k + "."))).concat("notif"); next(); }
 }
 async function unlock(recovery) {
   const { key } = await (await api("list")).json();
@@ -149,7 +149,7 @@ window.vthData = (kind, text) => {
     await refresh();
     app.readData("notifdone:" + list.at(-1).cap);
     say("✔ Backup សារថ្មី " + list.length);
-  });
+  }).then(next);
   if (text === null) queue = [];
   if (text === null) return say("ចុច Allow រួចចុចម្ដងទៀត (បើមិនឲ្យ៖ App info → ⋮ → Allow restricted settings)");
   run(async () => { await backup(kind + (kind === "contacts" ? ".vcf" : ".csv"), new Blob([text], { type: "text/plain" })); await refresh(); }).then(next);
@@ -177,7 +177,7 @@ function rows(name, s) {
 }
 function drawPast() {
   const q = $("hq").value.toLowerCase();
-  $("hl").replaceChildren(...past.filter(([r]) => r.toLowerCase().includes(q)).slice(0, 200).map(([r, gone, media]) => {
+  $("hl").replaceChildren(...past.filter(([r]) => r.toLowerCase().includes(q)).slice(0, 1000).map(([r, gone, media]) => {
     const li = document.createElement("li");
     li.textContent = (gone ? "🗑 " : "") + r;
     for (const id of media) {
@@ -202,9 +202,8 @@ async function pinOk() {
   return true;
 }
 async function loadPast() {
-  if (!(await pinOk())) return say("PIN មិនត្រឹមត្រូវ");
   const all = new Map();
-  for (const name of new Set(["contacts.vcf", "sms.csv", "calls.csv", "chat.json", ...items.filter((i) => i.name.startsWith("import-")).map((i) => i.name)])) {
+  for (const name of new Set([...items.filter((i) => i.name.startsWith("import-")).sort((a, b) => b.t - a.t).map((i) => i.name), "chat.json", "sms.csv", "calls.csv", "contacts.vcf"])) {
     const list = items.filter((i) => i.name === name).sort((a, b) => b.t - a.t);
     for (let k = 0; k < list.length; k++)
       for (const r of rows(name, await readText(list[k]))) if (!all.has(r.key || r)) all.set(r.key || r, [r.line || r, k > 0, r.media || []]);
