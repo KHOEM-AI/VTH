@@ -6,6 +6,7 @@ button,.f{background:#22384d;color:#eee;display:block;text-align:center}li{list-
 ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#msg{min-height:1.4em;color:#ffd479}</style></head><body>
 <a href="/">← ឆាត</a><h2>Backup Center</h2><p id="msg"></p>
 <div id="lock"><input id="pw" type="password" placeholder="Password សម្រាប់ Backup (10 តួ+)" autocomplete="off">
+<input id="pw2" type="password" placeholder="វាយ password ម្ដងទៀត" autocomplete="off" autocapitalize="none" hidden>
 <button id="open">បើក</button><button id="forgot">ភ្លេច password (ប្រើ Recovery Key)</button></div>
 <div id="main" hidden>
 <p id="stat"></p>
@@ -63,7 +64,9 @@ async function unlock(recovery) {
   if (!key) {
     const pw = $("pw").value;
     if (recovery || pw.length < 10) return say("password យ៉ាងតិច 10 តួ");
-    if (prompt("វាយ password ម្ដងទៀត") !== pw) return say("password មិនដូចគ្នា");
+    const again = $("pw2");
+    if (again.hidden) { again.hidden = false; again.focus(); return say("វាយ password ម្ដងទៀតក្នុងប្រអប់ទី ២ រួចចុច បើក"); }
+    if (again.value !== pw) return say("password មិនដូចគ្នា (អក្សរធំ និងតូចខុសគ្នា)");
     const raw = crypto.getRandomValues(new Uint8Array(32)), salt = crypto.getRandomValues(new Uint8Array(16));
     const rc = hex(crypto.getRandomValues(new Uint8Array(16)));
     prompt("Recovery Key៖ ចម្លងទុកកន្លែងសុវត្ថិភាព។ បាត់ password និង key នេះ ទិន្នន័យស្ដារមិនបានទេ", rc);
@@ -339,10 +342,10 @@ const pwEye = document.createElement("button");
 pwEye.type = "button";
 pwEye.textContent = "👁 បង្ហាញ password";
 $("pw").autocapitalize = "none";
-$("pw").after(pwEye);
+$("pw2").after(pwEye);
 pwEye.onclick = () => {
   const showing = $("pw").type === "password";
-  $("pw").type = showing ? "text" : "password";
+  $("pw").type = $("pw2").type = showing ? "text" : "password";
   pwEye.textContent = showing ? "🙈 លាក់ password" : "👁 បង្ហាញ password";
 };
 </script></body></html>
