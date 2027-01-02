@@ -305,7 +305,7 @@ export default {
     }
     if (path === "/ice") return json([{ urls: "stun:stun.l.google.com:19302" }, ...JSON.parse(env.TURN || "[]")]);
     if (path.startsWith("/backup/")) {
-      const QUOTA = 50 * 1048576, id = url.searchParams.get("id") || "", n = Number(url.searchParams.get("n"));
+      const QUOTA = 100 * 1048576, id = url.searchParams.get("id") || "", n = Number(url.searchParams.get("n"));
       const used = async () => (await db("SELECT COALESCE(SUM(LENGTH(data)),0) s FROM bk_parts WHERE name=?", name).first()).s;
       if (path === "/backup/list") {
         const items = (await db("SELECT id,meta,size,parts,t FROM bk_items WHERE name=? ORDER BY t DESC", name).all()).results;
@@ -326,7 +326,7 @@ export default {
         const data = await req.arrayBuffer();
         if (!/^[a-f0-9]{64}$/.test(id) || !Number.isInteger(n) || n < 0 || n > 30 || data.byteLength > 1000028) return json({}, 400);
         const old = (await db("SELECT LENGTH(data) s FROM bk_parts WHERE name=? AND id=? AND n=?", name, id, n).first())?.s || 0;
-        if (await used() - old + data.byteLength > QUOTA) return json({ error: "ពេញហើយ (50 MB)" }, 413);
+        if (await used() - old + data.byteLength > QUOTA) return json({ error: "ពេញហើយ (100 MB)" }, 413);
         await db("INSERT OR REPLACE INTO bk_parts VALUES(?,?,?,?)", name, id, n, data).run();
         return json({});
       }
