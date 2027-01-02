@@ -51,6 +51,15 @@
     const d = document.createElement("div");
     d.id = "apps"; d.style.cssText = "display:flex;flex-wrap:wrap;gap:14px;justify-content:center;align-items:center;margin:10px 0";
     d.append(...APPS.map(a => logo(a, "")));
+    // ទូរសព្ទ និងសារ SMS របស់ម៉ាស៊ីន៖ ចុចរូបដើម្បី backup
+    for (const [kind, icon, label] of [["calls", "call", "ទូរសព្ទ (ប្រវត្តិខល)"], ["sms", "sms", "សារ SMS"]]) {
+      const b = document.createElement("button");
+      b.type = "button"; b.title = label; b.setAttribute("aria-label", label);
+      b.style.cssText = "width:40px;height:40px;margin:0;padding:0;border-radius:50%;background:#3b82f6;display:flex;align-items:center;justify-content:center";
+      b.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + P[icon] + '</svg>';
+      b.onclick = () => document.querySelector('[data-k="' + kind + '"]').click();
+      d.append(b);
+    }
     pickBtn.after(d);
   };
   const add = () => document.querySelectorAll("button, label").forEach(b => {
