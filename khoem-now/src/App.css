@@ -532,3 +532,6 @@
 .sms-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:9px}
 .sms-wide{width:100%;margin-bottom:12px}
 .sms-backup{margin-top:12px}
+
+.sms-links{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:14px}
+.sms-links .sms-button{display:flex;align-items:center;justify-content:center;gap:8px}

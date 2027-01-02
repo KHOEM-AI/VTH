@@ -167,6 +167,16 @@ export default function SmsPanel() {
           ))}
         </ul>
       )}
+      <div className="sms-links">
+        <a className="sms-button" href={`${CHAT_URL}backup.html`}>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 18a5 5 0 01-1-9.9A6 6 0 0118 9a4.5 4.5 0 010 9M12 12v9M8.500 15.500L12 12l3.500 3.500" /></svg>
+          Backup Center
+        </a>
+        <a className="sms-button" href={`${CHAT_URL}reset.html`}>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M16 7l3 3" /></svg>
+          លេខកូដសង្គ្រោះ
+        </a>
+      </div>
     </section>
   );
 }
