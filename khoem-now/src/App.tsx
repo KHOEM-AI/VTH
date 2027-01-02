@@ -190,10 +190,9 @@ export default function App() {
     setStorageError("");
 
     try {
+      const tooBig: string[] = [];
       for (const file of uploadQueue) {
-        if (file.size > 20 * 1024 * 1024) {
-          throw new Error(`${file.name}: maximum size is 20 MB`);
-        }
+        if (file.size > 20 * 1024 * 1024) { tooBig.push(file.name); continue; }
 
         const response = await fetch(
           `/ki-api/v1/files?name=${encodeURIComponent(file.name)}`,
@@ -216,6 +215,7 @@ export default function App() {
 
       setUploadQueue([]);
       await refreshStorage();
+      if (tooBig.length) setStorageError("ធំជាង 20 MB មិនបាន upload៖ " + tooBig.join(", "));
     } catch (error) {
       setStorageError(
         error instanceof Error ? error.message : "Upload failed"
