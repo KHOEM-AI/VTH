@@ -126,6 +126,7 @@ export default {
       return r.n > max;
     };
     if (req.method === "POST" && path === "/fcm-setup") {
+      if (await limited("fcmtry:" + (req.headers.get("cf-connecting-ip") || ""), 5, 36e5)) return json({}, 429);
       const given = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(req.headers.get("x-setup") || "")));
       if (given !== "237c4454017c60d3972d4fdd83ebb72e5b3bb4c1245d1d90cf6f956e18b9496d") return json({}, 403);
       const k = await req.json().catch(() => null);
