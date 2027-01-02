@@ -218,6 +218,19 @@ public class Notif extends NotificationListenerService {
     Set<String> set = new HashSet<>(chosen(a));
     List<String> pkgs = new ArrayList<>(Arrays.asList(PKGS));
     for (String p : found(a)) if (!pkgs.contains(p)) pkgs.add(p);
+    // every other app on this phone (video, dating, chat...): shown unticked, the owner ticks what he wants
+    final Set<String> extras = new HashSet<>();
+    try {
+      List<String> more = new ArrayList<>();
+      Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+      for (android.content.pm.ResolveInfo r : a.getPackageManager().queryIntentActivities(launcher, 0)) {
+        String p = r.activityInfo.packageName;
+        if (!p.equals(a.getPackageName()) && !pkgs.contains(p) && !more.contains(p)) more.add(p);
+      }
+      more.sort((x, y) -> name(a, x).compareToIgnoreCase(name(a, y)));
+      pkgs.addAll(more);
+      extras.addAll(more);
+    } catch (Exception ignored) {}
     for (String p : phoneApps(a)) { pkgs.remove(p); pkgs.add(0, p); }
     // apps on this phone come first
     pkgs.sort((x, y) -> Boolean.compare(installed(a, y), installed(a, x)));
@@ -263,6 +276,7 @@ public class Notif extends NotificationListenerService {
     // set after show(), so that ticking everything does not close the list
     dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener((v) -> {
       for (int i = 0; i < names.length; i++) {
+        if (extras.contains(pkgs.get(i))) continue; // select-all: chat apps only
         set.add(pkgs.get(i));
         list.setItemChecked(i, true);
       }
