@@ -49,18 +49,18 @@ const FALLBACK_CERTIFICATES: Certificate[] = [
 
 const KM: Record<string, string> = { Dashboard: "ទំព័រដើម", Photos: "រូបថត", Videos: "វីដេអូ", Chat: "ឆាត", SMS: "សារ SMS", Music: "តន្ត្រី", Documents: "ឯកសារ", Code: "កូដ", Archive: "ប័ណ្ណសារ", Certificates: "វិញ្ញាបនបត្រ", Storage: "ផ្ទុកឯកសារ", Search: "ស្វែងរក" };
 const NAV: { name: Section; icon: string; detail: string }[] = [
-  { name: "Dashboard", icon: "grid", detail: "Overview" },
-  { name: "Photos", icon: "image", detail: "Image collection" },
-  { name: "Videos", icon: "video", detail: "Video library" },
-  { name: "Chat", icon: "video", detail: "Video Call" },
-  { name: "SMS", icon: "message", detail: "Send SMS by phone number" },
-  { name: "Music", icon: "music", detail: "Audio collection" },
-  { name: "Documents", icon: "file", detail: "Personal documents" },
-  { name: "Code", icon: "code", detail: "Code library" },
-  { name: "Archive", icon: "archive", detail: "Long-term storage" },
-  { name: "Certificates", icon: "award", detail: "Achievements" },
-  { name: "Storage", icon: "box", detail: "KI cloud file storage" },
-  { name: "Search", icon: "search", detail: "Find your data" },
+  { name: "Dashboard", icon: "grid", detail: "" },
+  { name: "Photos", icon: "image", detail: "" },
+  { name: "Videos", icon: "video", detail: "" },
+  { name: "Chat", icon: "video", detail: "" },
+  { name: "SMS", icon: "message", detail: "" },
+  { name: "Music", icon: "music", detail: "" },
+  { name: "Documents", icon: "file", detail: "" },
+  { name: "Code", icon: "code", detail: "" },
+  { name: "Archive", icon: "archive", detail: "" },
+  { name: "Certificates", icon: "award", detail: "" },
+  { name: "Storage", icon: "box", detail: "" },
+  { name: "Search", icon: "search", detail: "" },
 ];
 
 const ICONS: Record<string, ReactNode> = {
@@ -397,13 +397,13 @@ export default function App() {
         </button>
         <button className="brand" onClick={() => goTo("Dashboard")}>
           <span className="brand-mark"><Icon name="box" size={23}/></span>
-          <span><strong>VTH</strong><small>ឃ្លាំងផ្ទាល់ខ្លួន</small></span>
+          <span><strong>DATA STORAGE SYSTEM</strong><small>PERSONAL DIGITAL STORAGE</small></span>
         </button>
         <div className="topbar-actions">
           <span className="storage-chip"><span className="status-dot"/> LOCAL LIBRARY</span>
           <button className="theme-button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle theme">
             <Icon name={theme === "dark" ? "sun" : "moon"} size={18}/>
-            <span>{theme === "dark" ? "Day" : "Night"}</span>
+            <span>{theme === "dark" ? "ថ្ងៃ" : "យប់"}</span>
           </button>
         </div>
       </header>
@@ -412,26 +412,26 @@ export default function App() {
       <aside className={`drawer ${drawer ? "drawer--open" : ""}`}>
         <div className="drawer-head">
           <div className="brand-mark"><Icon name="box" size={24}/></div>
-          <div><strong>VTH</strong><small>ម៉ឺនុយ</small></div>
+          <div><strong>DATA STORAGE SYSTEM</strong><small>ម៉ឺនុយ</small></div>
           <button className="icon-button drawer-close" onClick={() => setDrawer(false)} aria-label="Close"><Icon name="close"/></button>
         </div>
-        <p className="nav-label">YOUR WORKSPACE</p>
+        <p className="nav-label">មាតិកា</p>
         <nav className="nav-list">
           {NAV.map((item) => (
             <button key={item.name} className={`nav-item ${section === item.name ? "nav-item--active" : ""}`} onClick={() => goTo(item.name)}>
               <Icon name={item.icon}/>
-              <span><strong>{item.name}</strong><small>{item.detail}</small></span>
+              <span><strong>{KM[item.name] ?? item.name}</strong><small>{item.detail}</small></span>
               <Icon name="arrow" size={15}/>
             </button>
           ))}
         </nav>
-        <div className="drawer-foot"><span className="status-dot"/> Your personal collection</div>
+        <div className="drawer-foot"><span className="status-dot"/> បណ្ណាល័យផ្ទាល់ខ្លួន</div>
       </aside>
 
       <main className="main-content">
-        <section className="page-heading">
+        <section hidden={section === "Dashboard"} className="page-heading">
           <div>
-            <span className="eyebrow">VTH / {(KM[section] ?? section).toUpperCase()}</span>
+            <span className="eyebrow">{KM[section] ?? section}</span>
             <h1>{title}</h1>
             <p>{section === "Dashboard"
                 ? "កន្លែងផ្ទាល់ខ្លួនសម្រាប់អ្វីដែលអ្នកចង់ទុក"
@@ -456,7 +456,7 @@ export default function App() {
             <section className="section-block">
               <div className="section-title"><div><h2>បណ្ណាល័យរបស់ខ្ញុំ</h2></div><span className="muted"> {totals.files} ឯកសារ</span></div>
               <div className="collection-grid">
-                {categories.map((cat) => (
+                {categories.filter((c) => c.name !== "Photos" && c.name !== "Documents").map((cat) => (
                   <button className="collection-card" key={cat.name} onClick={() => goTo(cat.name as Section)}>
                     <span className="collection-icon"><Icon name={cat.icon} size={25}/></span>
                     <strong>{KM[cat.name] ?? cat.name}</strong>
@@ -464,16 +464,12 @@ export default function App() {
                     <Icon name="arrow" size={17}/>
                   </button>
                 ))}
-                <button className="collection-card" onClick={() => goTo("Certificates")}>
-                  <span className="collection-icon gold"><Icon name="award" size={25}/></span>
-                  <strong>វិញ្ញាបនបត្រ</strong><small>{certificates.length} ធាតុ</small><Icon name="arrow" size={17}/>
-                </button>
               </div>
             </section>
             <section className="section-block">
               <div className="section-title"><div><h2>វិញ្ញាបនបត្រ</h2></div><button className="text-button" onClick={() => goTo("Certificates")}>មើលទាំងអស់ <Icon name="arrow" size={15}/></button></div>
               <div className="certificate-grid certificate-grid--preview">
-                {certificates.slice(0, 3).map((cert, i) => (
+                {certificates.slice(0, 2).map((cert, i) => (
                   <button className="certificate-card" key={cert.file} onClick={() => setPreviewCert(cert)}>
                     <div className="certificate-image"><span>{String(i + 1).padStart(2, "0")}</span><img src={assetUrl("certificates", cert.file)} alt={cert.title} loading="lazy"/></div>
                     <div className="certificate-info"><small>{cert.track}</small><strong>{cert.title}</strong><span>{cert.issued}</span></div>
@@ -598,7 +594,7 @@ export default function App() {
           </section>
         )}
 
-        <footer className="footer"><span>VTH</span></footer>
+        <footer className="footer"><span>DATA STORAGE SYSTEM</span></footer>
       </main>
 
       {previewFile && (

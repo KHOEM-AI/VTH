@@ -543,3 +543,7 @@
 .bottom-bar button{flex:1;max-width:160px;display:flex;flex-direction:column;align-items:center;gap:3px;border:0;background:none;color:inherit;font:inherit;font-size:11px;padding:4px;cursor:pointer}
 .bottom-bar button.on{color:#1593b8}
 .footer{margin-bottom:70px}
+
+.page-heading[hidden]{display:none}
+.eyebrow,.brand small,.drawer small,.stat-card small{letter-spacing:0}
+.section-block{margin-top:18px}
