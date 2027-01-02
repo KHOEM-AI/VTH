@@ -50,7 +50,7 @@
     if (!pickBtn || document.getElementById("apps")) return;
     const d = document.createElement("div");
     d.id = "apps"; d.style.cssText = "display:flex;flex-wrap:wrap;gap:14px;justify-content:center;align-items:center;margin:10px 0";
-    d.append(...APPS.map(a => logo(a, "")));
+    d.append(...APPS.concat("Discord", "Snapchat", "TikTok", "X", "KakaoTalk").map(a => logo(a, "")));
     // ទូរសព្ទ និងសារ SMS របស់ម៉ាស៊ីន៖ ចុចរូបដើម្បី backup
     for (const [kind, icon, label] of [["calls", "call", "ទូរសព្ទ (ប្រវត្តិខល)"], ["sms", "sms", "សារ SMS"]]) {
       const b = document.createElement("button");

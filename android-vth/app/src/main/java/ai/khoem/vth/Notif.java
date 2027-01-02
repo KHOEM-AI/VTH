@@ -16,10 +16,24 @@ import org.json.*;
 
 /** Keeps new chat messages from the apps the owner ticked, encrypted until they are backed up. */
 public class Notif extends NotificationListenerService {
-  private static final String[] NAMES = { "Telegram", "WhatsApp", "Messenger", "Instagram", "LINE", "Viber", "Zalo", "WeChat", "Signal", "Messages" };
+  private static final String[] NAMES = { "Telegram", "WhatsApp", "Messenger", "Instagram", "LINE", "Viber", "Zalo", "WeChat", "Signal", "Messages", "Messenger Lite", "Facebook", "WhatsApp Business", "Telegram X", "TikTok", "TikTok Asia", "Discord", "Snapchat", "X", "KakaoTalk", "imo", "Teams", "Slack", "Samsung Messages" };
   private static final String[] PKGS = { "org.telegram.messenger", "com.whatsapp", "com.facebook.orca", "com.instagram.android",
       "jp.naver.line.android", "com.viber.voip", "com.zing.zalo", "com.tencent.mm", "org.thoughtcrime.securesms",
-      "com.google.android.apps.messaging" };
+      "com.google.android.apps.messaging",
+      "com.facebook.mlite",
+      "com.facebook.katana",
+      "com.whatsapp.w4b",
+      "org.thunderdog.challegram",
+      "com.zhiliaoapp.musically",
+      "com.ss.android.ugc.trill",
+      "com.discord",
+      "com.snapchat.android",
+      "com.twitter.android",
+      "com.kakao.talk",
+      "com.imo.android.imoim",
+      "com.microsoft.teams",
+      "com.Slack",
+      "com.samsung.android.messaging" };
   private final Set<String> seen = new LinkedHashSet<>();
 
   @Override public void onNotificationPosted(StatusBarNotification s) {
