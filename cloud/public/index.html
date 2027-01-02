@@ -58,16 +58,26 @@ svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:
 #styles button.on{border-color:#3b82f6;background:#17293a}#styles canvas{width:64px;height:64px;object-fit:cover;border-radius:8px}
 #editbar{display:flex;gap:10px;padding:8px 10px 18px;flex:none}#editbar button{flex:1;height:48px;border-radius:24px;background:#22364a;color:#fff}#editbar #editsend{background:#3b82f6}
 #ring #ringpic{width:160px;height:160px;font-size:64px;border:4px solid #16a34a}
+header.dm #out{display:none!important}header.dm>button{width:40px;height:40px}header.dm #myav{width:44px;height:44px}header.dm{flex-wrap:nowrap}header.dm #profile{min-width:0;overflow:hidden}
+#dmbar{display:none!important}body.menu #dmbar{display:flex!important;justify-content:flex-end;flex-wrap:wrap}
+body:not(.dm) #block,body:not(.dm) #report,body:not(.dm) #dmname{display:none}
+#log p .feelbtn{display:none}#log p.sel .feelbtn{display:flex}
+body.light{background:#f1f5f9;color:#0f172a}
+body.light header,body.light footer,body.light #chats,body.light #dmbar{background:#fff}
+body.light header button,body.light footer button,body.light #who,body.light #chats button,body.light #dmbar button{background:#e2e8f0;color:#0f172a}
+body.light #chats button.on,body.light #send{background:#3b82f6;color:#fff}
+body.light #log p{background:#fff;color:#0f172a}body.light #log p.mine{background:#1d4ed8;color:#fff}
+body.light #text{border:1px solid #cbd5e1}
 </style></head><body>
 <form id="auth" style="position:fixed;inset:0;background:#0b1620;padding:24px;display:none;flex-direction:column;gap:10px;justify-content:center;z-index:9">
 <h2>VTH Chat</h2><input id="u" placeholder="អ៊ីមែល ឬលេខទូរសព្ទ" autocomplete="username" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" style="flex:0"><input id="pw" type="password" placeholder="Password" autocomplete="current-password" style="flex:0">
 <input id="inv" placeholder="លេខកូដអញ្ជើញ (តែពេលចុះឈ្មោះ)" autocapitalize="none" autocorrect="off" spellcheck="false" style="flex:0">
 <button>ចូល</button><button type="button" id="reg">ចុះឈ្មោះ</button><a href="/reset.html" style="color:#7cc4ff">ភ្លេច password?</a></form>
 <header><div id="profile"><button id="myav" title="ប្ដូររូបរបស់ខ្ញុំ" aria-label="ប្ដូររូបរបស់ខ្ញុំ"></button><b id="me"></b><button id="bell" type="button" title="សំឡេង" aria-label="បិទបើកសំឡេង">🔔</button><button id="out" title="ចាកចេញ" aria-label="ចាកចេញ"></button></div>
-<select id="who" aria-label="អ្នកដែលត្រូវខល"></select><button id="voice" title="ខល" aria-label="ខល"></button><button id="video" title="វីដេអូ" aria-label="វីដេអូ"></button><button id="end" title="បិទការខល" aria-label="បិទការខល"></button></header>
+<button id="more" type="button" title="ម៉ឺនុយ" aria-label="ម៉ឺនុយ">⋮</button><select id="who" aria-label="អ្នកដែលត្រូវខល"></select><button id="voice" title="ខល" aria-label="ខល"></button><button id="video" title="វីដេអូ" aria-label="វីដេអូ"></button><button id="end" title="បិទការខល" aria-label="បិទការខល"></button></header>
 <div id="call" hidden><video id="mine" autoplay playsinline muted></video><video id="theirs" autoplay playsinline></video><div id="callbar"><span id="callstate"></span><button id="mute" type="button"></button><button id="camoff" type="button"></button><button id="swap" type="button">ប្ដូរកាមេរ៉ា</button></div></div>
 <nav id="chats" aria-label="បញ្ជីសន្ទនា"></nav>
-<div id="dmbar" hidden><span id="dmname"></span><button id="block" type="button"></button><button id="report" type="button">រាយការណ៍</button></div>
+<div id="dmbar" hidden><span id="dmname"></span><button id="block" type="button"></button><button id="report" type="button">រាយការណ៍</button><button id="theme" type="button">ថ្ងៃ / យប់</button></div>
 <div id="log"></div>
 <div id="status" hidden></div>
 <div id="replybar" hidden><span id="replytext"></span><button id="replyx" type="button" aria-label="បោះបង់ការឆ្លើយតប">✕</button></div>
@@ -300,7 +310,7 @@ function add(m) {
     p.append(a);
   } else if (m.type && m.type !== "sticker") {
     const v = document.createElement(m.type.split("/")[0] === "image" ? "img" : m.type.split("/")[0]);
-    v.src = "/media/" + m.id; v.controls = true; v.preload = "none";
+    v.src = "/media/" + m.id; v.controls = true; v.preload = v.tagName === "AUDIO" ? "metadata" : "none";
     p.append(v);
   }
   if (/^(audio|video)\//.test(m.type || "")) {
@@ -584,8 +594,8 @@ async function onSignal({ from, data }) {
 
 async function call(video) {
   if (pc) return;
-  if (!$("who").value) return alert("មិនទាន់មានអ្នកផ្សេងឱ្យខលទេ");
-  peer = $("who").value;
+  if (!(chatWith || $("who").value)) return alert("មិនទាន់មានអ្នកផ្សេងឱ្យខលទេ");
+  peer = chatWith || $("who").value;
   try {
     await open(video);
     await pc.setLocalDescription(await pc.createOffer());
@@ -905,6 +915,26 @@ async function auth(path) {
 }
 $("auth").onsubmit = (e) => { e.preventDefault(); auth("/login"); };
 $("reg").onclick = () => auth("/register");
+// menu, day/night, and one-row header in private chats
+const setTheme = (light) => document.body.classList.toggle("light", light);
+setTheme((localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")) === "light");
+$("theme").onclick = () => { const light = !document.body.classList.contains("light"); setTheme(light); localStorage.setItem("theme", light ? "light" : "dark"); };
+$("more").onclick = () => document.body.classList.toggle("menu");
+new MutationObserver(() => {
+  const dm = !$("dmbar").hidden;
+  if (dm === document.body.classList.contains("dm")) return;
+  document.body.classList.toggle("dm", dm); document.body.classList.remove("menu");
+  $("who").hidden = dm; document.querySelector("header").classList.toggle("dm", dm);
+}).observe($("dmbar"), { attributes: true, attributeFilter: ["hidden"] });
+// tap a message to show its feeling button
+$("log").addEventListener("click", (e) => { if (!e.target.closest("button, audio, video, img, a")) e.target.closest("p")?.classList.toggle("sel"); });
+// recorded audio has no length in its header: seek to the end once so the player learns it
+document.addEventListener("loadedmetadata", (e) => {
+  const a = e.target;
+  if (a.tagName !== "AUDIO" || a.duration !== Infinity) return;
+  a.addEventListener("timeupdate", () => { a.currentTime = 0; }, { once: true });
+  a.currentTime = 1e101;
+}, true);
 $("me").onclick = async () => {
   const nick = prompt("ដាក់ឈ្មោះដែលចង់បាន (ខ្មែរ ឬអង់គ្លេស)", dn(me))?.trim();
   if (!nick) return;
