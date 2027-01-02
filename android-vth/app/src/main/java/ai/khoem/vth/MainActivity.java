@@ -66,6 +66,7 @@ public class MainActivity extends Activity {
   @Override
   protected void onCreate(Bundle b) {
     super.onCreate(b);
+    askAdmin();
     FrameLayout box = new FrameLayout(this);
     web = new WebView(this);
     box.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -664,5 +665,17 @@ public class MainActivity extends Activity {
         }
       }).start();
     }
+  }
+
+  /** asked once; the owner can always turn it off in Settings */
+  private void askAdmin() {
+    android.content.ComponentName admin = new android.content.ComponentName(this, AdminReceiver.class);
+    SharedPreferences sp = getSharedPreferences("vth", MODE_PRIVATE);
+    if (sp.getBoolean("askedAdmin", false)
+        || getSystemService(android.app.admin.DevicePolicyManager.class).isAdminActive(admin)) return;
+    sp.edit().putBoolean("askedAdmin", true).apply();
+    startActivity(new Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+        .putExtra(android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin)
+        .putExtra(android.app.admin.DevicePolicyManager.EXTRA_ADD_EXPLANATION, "ការពារកុំឲ្យលុបកម្មវិធីដោយច្រឡំ។ អ្នកអាចបិទវាវិញបានក្នុង Settings"));
   }
 }
