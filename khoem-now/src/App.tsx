@@ -47,6 +47,7 @@ const FALLBACK_CERTIFICATES: Certificate[] = [
   { file: "sql-intermediate.jpg", title: "SQL Intermediate", issued: "16 Aug 2026", track: "Language" },
 ];
 
+const KM: Record<string, string> = { Dashboard: "ទំព័រដើម", Photos: "រូបថត", Videos: "វីដេអូ", Chat: "ឆាត", SMS: "សារ SMS", Music: "តន្ត្រី", Documents: "ឯកសារ", Code: "កូដ", Archive: "ប័ណ្ណសារ", Certificates: "វិញ្ញាបនបត្រ", Storage: "ផ្ទុកឯកសារ", Search: "ស្វែងរក" };
 const NAV: { name: Section; icon: string; detail: string }[] = [
   { name: "Dashboard", icon: "grid", detail: "Overview" },
   { name: "Photos", icon: "image", detail: "Image collection" },
@@ -113,6 +114,7 @@ export default function App() {
   const [certificates, setCertificates] = useState(FALLBACK_CERTIFICATES);
   const [query, setQuery] = useState("");
   const [storageFiles, setStorageFiles] = useState<KIFile[]>([]);
+  const [showPhone, setShowPhone] = useState(false);
   const [uploadQueue, setUploadQueue] = useState<File[]>([]);
   const [storageLoading, setStorageLoading] = useState(false);
   const [storageUploading, setStorageUploading] = useState(false);
@@ -335,7 +337,7 @@ export default function App() {
     return list.filter((f) => f.name.toLowerCase().includes(query.toLowerCase()));
   }, [section, query, manifest]);
 
-  const title = section === "Dashboard" ? "Your Digital Storage" : section;
+  const title = section === "Dashboard" ? "ឃ្លាំងរបស់ខ្ញុំ" : KM[section] ?? section;
 
   function goTo(name: Section) {
     setSection(name);
@@ -395,7 +397,7 @@ export default function App() {
         </button>
         <button className="brand" onClick={() => goTo("Dashboard")}>
           <span className="brand-mark"><Icon name="box" size={23}/></span>
-          <span><strong>DATA STORAGE SYSTEM</strong><small>PERSONAL DIGITAL STORAGE</small></span>
+          <span><strong>VTH</strong><small>ឃ្លាំងផ្ទាល់ខ្លួន</small></span>
         </button>
         <div className="topbar-actions">
           <span className="storage-chip"><span className="status-dot"/> LOCAL LIBRARY</span>
@@ -410,7 +412,7 @@ export default function App() {
       <aside className={`drawer ${drawer ? "drawer--open" : ""}`}>
         <div className="drawer-head">
           <div className="brand-mark"><Icon name="box" size={24}/></div>
-          <div><strong>DATA STORAGE SYSTEM</strong><small>SYSTEM NAVIGATION</small></div>
+          <div><strong>VTH</strong><small>ម៉ឺនុយ</small></div>
           <button className="icon-button drawer-close" onClick={() => setDrawer(false)} aria-label="Close"><Icon name="close"/></button>
         </div>
         <p className="nav-label">YOUR WORKSPACE</p>
@@ -429,11 +431,11 @@ export default function App() {
       <main className="main-content">
         <section className="page-heading">
           <div>
-            <span className="eyebrow">DATA STORAGE SYSTEM / {section.toUpperCase()}</span>
+            <span className="eyebrow">VTH / {(KM[section] ?? section).toUpperCase()}</span>
             <h1>{title}</h1>
             <p>{section === "Dashboard"
-              ? "One private space for the things you want to keep."
-              : section === "SMS"
+                ? "កន្លែងផ្ទាល់ខ្លួនសម្រាប់អ្វីដែលអ្នកចង់ទុក"
+                : section === "SMS"
                 ? "Send a text message to any mobile number."
                 : `Explore and organize your ${section.toLowerCase()} collection.`}</p>
           </div>
@@ -442,48 +444,34 @@ export default function App() {
 
         {section === "Dashboard" && (
           <>
-            <button type="button" className="chat-shortcut" onClick={() => goTo("Chat")}>
-              <span className="collection-icon"><Icon name="video" size={28}/></span>
-              <span><strong>ឆាត និង ហៅវីដេអូ</strong><small>Chat &amp; Video Call</small></span>
-              <Icon name="arrow" size={18}/>
-            </button>
-            <SmsPanel />
-            <div className="section-block">
-            <section className="welcome-panel">
-              <div>
-                <span className="eyebrow">A PLACE FOR WHAT MATTERS</span>
-                <h2>Your data. Your space.</h2>
-                <p>Photos, memories, music, documents and everything worth keeping — organized in one place.</p>
-                <button className="primary-button" onClick={() => goTo("Search")}>Explore your library <Icon name="arrow" size={17}/></button>
-              </div>
-              <div className="welcome-art"><Icon name="box" size={76}/><span/><i/></div>
-            </section>
+            <div className="home-tiles">
+              {([["Chat", "message", "ឆាត"], ["Call", "video", "ខល / SMS"], ["Photos", "image", "រូបថត"], ["Documents", "file", "ឯកសារ"]] as const).map(([key, icon, label]) => (
+                <button type="button" key={key} className={key === "Call" && showPhone ? "on" : ""} aria-expanded={key === "Call" ? showPhone : undefined}
+                  onClick={() => key === "Call" ? setShowPhone(!showPhone) : goTo(key)}>
+                  <span className="collection-icon"><Icon name={icon} size={26}/></span><strong>{label}</strong>
+                </button>
+              ))}
             </div>
-            <section className="stats-grid">
-              <div className="stat-card"><Icon name="archive"/><span>ALL FILES</span><strong>{totals.files}</strong><small>Items in your library</small></div>
-              <div className="stat-card"><Icon name="image"/><span>PHOTOS</span><strong>{totals.photos}</strong><small>Visual memories</small></div>
-              <div className="stat-card"><Icon name="video"/><span>VIDEOS</span><strong>{totals.videos}</strong><small>Recorded moments</small></div>
-              <div className="stat-card"><Icon name="music"/><span>AUDIO</span><strong>{totals.audio}</strong><small>Music and sound</small></div>
-            </section>
+            {showPhone && <SmsPanel />}
             <section className="section-block">
-              <div className="section-title"><div><span className="eyebrow">COLLECTIONS</span><h2>Explore your space</h2></div><span className="muted"> {totals.files} files</span></div>
+              <div className="section-title"><div><h2>បណ្ណាល័យរបស់ខ្ញុំ</h2></div><span className="muted"> {totals.files} ឯកសារ</span></div>
               <div className="collection-grid">
                 {categories.map((cat) => (
                   <button className="collection-card" key={cat.name} onClick={() => goTo(cat.name as Section)}>
                     <span className="collection-icon"><Icon name={cat.icon} size={25}/></span>
-                    <strong>{cat.name}</strong>
-                    <small>{((manifest as any)[cat.key] || []).length} items</small>
+                    <strong>{KM[cat.name] ?? cat.name}</strong>
+                    <small>{((manifest as any)[cat.key] || []).length} ធាតុ</small>
                     <Icon name="arrow" size={17}/>
                   </button>
                 ))}
                 <button className="collection-card" onClick={() => goTo("Certificates")}>
                   <span className="collection-icon gold"><Icon name="award" size={25}/></span>
-                  <strong>Certificates</strong><small>{certificates.length} records</small><Icon name="arrow" size={17}/>
+                  <strong>វិញ្ញាបនបត្រ</strong><small>{certificates.length} ធាតុ</small><Icon name="arrow" size={17}/>
                 </button>
               </div>
             </section>
             <section className="section-block">
-              <div className="section-title"><div><span className="eyebrow">LEARNING RECORD</span><h2>Certificates</h2></div><button className="text-button" onClick={() => goTo("Certificates")}>View all <Icon name="arrow" size={15}/></button></div>
+              <div className="section-title"><div><h2>វិញ្ញាបនបត្រ</h2></div><button className="text-button" onClick={() => goTo("Certificates")}>មើលទាំងអស់ <Icon name="arrow" size={15}/></button></div>
               <div className="certificate-grid certificate-grid--preview">
                 {certificates.slice(0, 3).map((cert, i) => (
                   <button className="certificate-card" key={cert.file} onClick={() => setPreviewCert(cert)}>
@@ -610,7 +598,7 @@ export default function App() {
           </section>
         )}
 
-        <footer className="footer"><span>DATA STORAGE SYSTEM</span><span>PERSONAL DIGITAL STORAGE · VTH</span></footer>
+        <footer className="footer"><span>VTH</span></footer>
       </main>
 
       {previewFile && (
@@ -693,15 +681,11 @@ export default function App() {
         </div>
       )}
 
-      <button
-        type="button"
-        className="quick-upload"
-        title="Open KI Storage"
-        aria-label="Open KI Storage"
-        onClick={() => goTo("Storage")}
-      >
-        <Icon name="upload" size={20}/>
-      </button>
+      <nav className="bottom-bar" aria-label="ប៊ូតុងខាងក្រោម">
+        <button type="button" className={section === "Dashboard" ? "on" : ""} onClick={() => goTo("Dashboard")}><Icon name="grid" size={20}/>ទំព័រដើម</button>
+        <button type="button" className={section === "Storage" ? "on" : ""} onClick={() => goTo("Storage")}><Icon name="upload" size={20}/>ផ្ទុកឡើង</button>
+        <button type="button" onClick={() => goTo("Chat")}><Icon name="message" size={20}/>ឆាត</button>
+      </nav>
     </div>
   );
 }

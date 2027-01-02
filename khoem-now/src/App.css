@@ -535,3 +535,11 @@
 
 .sms-links{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:14px}
 .sms-links .sms-button{display:flex;align-items:center;justify-content:center;gap:8px}
+
+.home-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0 0 18px}
+.home-tiles button{display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 4px;border-radius:18px;border:1px solid #40bfe855;background:transparent;color:inherit;font:inherit;font-size:12px;cursor:pointer}
+.home-tiles button.on{border-color:#1593b8;background:#40bfe822}
+.bottom-bar{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;justify-content:center;gap:8px;padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));backdrop-filter:blur(14px);border-top:1px solid #40bfe844}
+.bottom-bar button{flex:1;max-width:160px;display:flex;flex-direction:column;align-items:center;gap:3px;border:0;background:none;color:inherit;font:inherit;font-size:11px;padding:4px;cursor:pointer}
+.bottom-bar button.on{color:#1593b8}
+.footer{margin-bottom:70px}
