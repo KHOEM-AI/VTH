@@ -187,7 +187,8 @@ public class Notif extends NotificationListenerService {
     android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888);
     android.graphics.Canvas canvas = new android.graphics.Canvas(b);
     android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-    paint.setColor(0xff4b5563);
+    // a steady colour for each name, so the letters are easy to tell apart
+    paint.setColor(android.graphics.Color.HSVToColor(new float[] { Math.floorMod(name.hashCode(), 360), 0.55f, 0.65f }));
     canvas.drawCircle(48, 48, 48, paint);
     paint.setColor(0xffffffff);
     paint.setTextSize(48);
@@ -210,10 +211,19 @@ public class Notif extends NotificationListenerService {
       icons[i] = icon(a, pkgs.get(i), names[i]);
       icons[i].setBounds(0, 0, size, size);
     }
+    CharSequence[] labels = new CharSequence[names.length];
+    for (int i = 0; i < names.length; i++) {
+      labels[i] = names[i];
+      if (installed(a, pkgs.get(i))) continue;
+      android.text.SpannableString two = new android.text.SpannableString(names[i] + "\nមិនទាន់ដំឡើង");
+      two.setSpan(new android.text.style.RelativeSizeSpan(0.7f), names[i].length(), two.length(), 0);
+      two.setSpan(new android.text.style.ForegroundColorSpan(0xff9ca3af), names[i].length(), two.length(), 0);
+      labels[i] = two;
+    }
     AlertDialog.Builder builder = new AlertDialog.Builder(a).setTitle("កត់ត្រាសារពីកម្មវិធី");
     android.widget.ListView list = new android.widget.ListView(builder.getContext());
     list.setChoiceMode(android.widget.AbsListView.CHOICE_MODE_MULTIPLE);
-    list.setAdapter(new android.widget.ArrayAdapter<String>(builder.getContext(), android.R.layout.simple_list_item_multiple_choice, names) {
+    list.setAdapter(new android.widget.ArrayAdapter<CharSequence>(builder.getContext(), android.R.layout.simple_list_item_multiple_choice, labels) {
       @Override public android.view.View getView(int i, android.view.View reuse, android.view.ViewGroup parent) {
         android.widget.TextView row = (android.widget.TextView) super.getView(i, reuse, parent);
         row.setCompoundDrawablesRelative(icons[i], null, null, null);
