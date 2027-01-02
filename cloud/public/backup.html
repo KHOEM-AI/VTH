@@ -7,7 +7,10 @@ ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#
 li.mi{position:relative;padding-right:46px}
 li .mn{position:absolute;top:6px;right:6px;width:auto;margin:0;padding:6px;background:none;color:#cfe3f5}
 li .mm{position:absolute;top:42px;right:8px;z-index:5;min-width:130px;padding:4px;background:#0f1d2a;border:1px solid #2c4a66;border-radius:10px;box-shadow:0 4px 14px #000a}
-li .mm button{width:100%;margin:2px 0;text-align:left;background:#17293a}</style></head><body>
+li .mm button{width:100%;margin:2px 0;text-align:left;background:#17293a}#hl li{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#hl li.on{background:#2f5a80;outline:2px solid #7cc4ff}#hl.picking .mn{display:none}
+#selbar{display:flex;gap:6px;align-items:center}#selbar[hidden]{display:none}#selbar button{width:auto;flex:1;padding:10px 4px}
+</style></head><body>
 <a href="/">← ឆាត</a><h2>Backup Center</h2><p id="msg"></p>
 <div id="lock"><input id="pw" type="password" placeholder="Password សម្រាប់ Backup (10 តួ+)" autocomplete="off">
 <input id="pw2" type="password" placeholder="វាយ password ម្ដងទៀត" autocomplete="off" autocapitalize="none" hidden>
@@ -15,6 +18,7 @@ li .mm button{width:100%;margin:2px 0;text-align:left;background:#17293a}</style
 <div id="main" hidden>
 <p id="stat"></p>
 <button id="hist">ប្រវត្តិ (រួមទាំងដែលលុប)</button>
+<div id="selbar" hidden><span id="selcount"></span><button id="selall">រើសទាំងអស់</button><button id="seldel">លុប</button><button id="selx">បោះបង់</button></div>
 <input id="hq" placeholder="ស្វែងរកក្នុងប្រវត្តិ"><ul id="hl" style="white-space:pre-wrap;max-height:60vh;overflow:auto"></ul>
 <ul id="ml" style="max-height:30vh;overflow:auto"></ul>
 <div id="mediaPreview"></div>
@@ -283,6 +287,48 @@ function rows(name, s) {
   }
   return out;
 }
+// ---- long-press a history row to pick many, then hide them together ----
+let picked = null; // null = not selecting, otherwise a Set of row hashes
+const matching = () => { const q = $("hq").value.toLowerCase(), h = hiddenSet(); return past.filter(([r]) => r.toLowerCase().includes(q) && !h.has(hh(r))); };
+function markPicked() {
+  const on = !!picked, n = on ? matching().filter(([r]) => picked.has(hh(r))).length : 0;
+  $("selbar").hidden = !on;
+  $("hl").classList.toggle("picking", on);
+  for (const li of $("hl").children) li.classList.toggle("on", on && picked.has(li.dataset.h));
+  $("selcount").textContent = "បានរើស " + n;
+  $("seldel").textContent = "លុប (" + n + ")";
+  $("seldel").disabled = !n;
+}
+const toggle = (h) => { picked.has(h) ? picked.delete(h) : picked.add(h); markPicked(); };
+function pickable(li, h) {
+  li.dataset.h = h;
+  let timer, x, y, held = false;
+  const stop = () => clearTimeout(timer);
+  li.addEventListener("pointerdown", (e) => {
+    stop(); held = false; x = e.clientX; y = e.clientY;
+    if (picked || e.target.closest("button, .mm")) return;
+    timer = setTimeout(() => { held = true; closeMenu(); picked = new Set([h]); markPicked(); navigator.vibrate?.(30); }, 500);
+  });
+  li.addEventListener("pointermove", (e) => { if (Math.hypot(e.clientX - x, e.clientY - y) > 10) stop(); });
+  for (const t of ["pointerup", "pointercancel", "pointerleave"]) li.addEventListener(t, stop);
+  li.addEventListener("contextmenu", (e) => e.preventDefault());
+  li.addEventListener("click", (e) => {
+    if (!picked) return;
+    e.preventDefault(); e.stopPropagation();
+    if (held) { held = false; return; } // the click that ends the long press
+    toggle(h);
+  }, true);
+}
+$("selall").onclick = () => { picked = new Set(matching().map(([r]) => hh(r))); markPicked(); };
+$("selx").onclick = () => { picked = null; markPicked(); };
+$("seldel").onclick = () => {
+  const rows = matching().filter(([r]) => picked.has(hh(r)));
+  if (!rows.length || !confirm("លាក់ប្រវត្តិ " + rows.length + " ពីបញ្ជី? (នៅក្នុង Backup នៅដដែល)")) return;
+  const s = hiddenSet();
+  for (const [r] of rows) s.add(hh(r));
+  localStorage.setItem("vthHide", JSON.stringify([...s]));
+  picked = null; drawPast();
+};
 function drawPast() {
   const q = $("hq").value.toLowerCase();
   $("hl").replaceChildren(...past.filter(([r]) => r.toLowerCase().includes(q) && !hiddenSet().has(hh(r))).slice(0, 1000).map(([r, gone, media]) => {
@@ -296,9 +342,12 @@ function drawPast() {
       b.onclick = () => run(() => restore(i));
       li.append(b);
     }
+    pickable(li, hh(r));
     rowMenu(li, r, () => confirm("លាក់ប្រវត្តិនេះពីបញ្ជី? (នៅក្នុង Backup នៅដដែល)") && hideLine(r));
     return li;
   }));
+  if (picked) { const seen = new Set(matching().map(([r]) => hh(r))); picked = new Set([...picked].filter((h) => seen.has(h))); }
+  markPicked();
 }
 async function pinOk() {
   const tag = async (t) => hex(await crypto.subtle.sign("HMAC", mac, enc.encode(t)));
