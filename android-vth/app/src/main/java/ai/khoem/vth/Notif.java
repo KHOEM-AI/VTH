@@ -16,7 +16,7 @@ import org.json.*;
 
 /** Keeps new chat messages from the apps the owner ticked, encrypted until they are backed up. */
 public class Notif extends NotificationListenerService {
-  private static final String[] NAMES = { "Telegram", "WhatsApp", "Messenger", "Instagram", "LINE", "Viber", "Zalo", "WeChat", "Signal", "Messages", "Messenger Lite", "Facebook", "WhatsApp Business", "Telegram X", "TikTok", "TikTok Asia", "Discord", "Snapchat", "X", "KakaoTalk", "imo", "Teams", "Slack", "Samsung Messages" };
+  private static final String[] NAMES = { "Telegram", "WhatsApp", "Messenger", "Instagram", "LINE", "Viber", "Zalo", "WeChat", "Signal", "Messages", "Messenger Lite", "Facebook", "WhatsApp Business", "Telegram X", "TikTok", "TikTok Asia", "Discord", "Snapchat", "X", "KakaoTalk", "imo", "Teams", "Slack", "Samsung Messages", "Google Chat", "Google Meet", "QQ", "QQ International", "Threema", "Element", "Element X", "Session", "SimpleX Chat", "Briar", "Reddit", "LinkedIn", "Telegram (web)" };
   private static final String[] PKGS = { "org.telegram.messenger", "com.whatsapp", "com.facebook.orca", "com.instagram.android",
       "jp.naver.line.android", "com.viber.voip", "com.zing.zalo", "com.tencent.mm", "org.thoughtcrime.securesms",
       "com.google.android.apps.messaging",
@@ -33,14 +33,32 @@ public class Notif extends NotificationListenerService {
       "com.imo.android.imoim",
       "com.microsoft.teams",
       "com.Slack",
-      "com.samsung.android.messaging" };
+      "com.samsung.android.messaging",
+      "com.google.android.apps.dynamite",
+      "com.google.android.apps.tachyon",
+      "com.tencent.mobileqq",
+      "com.tencent.mobileqqi",
+      "ch.threema.app",
+      "im.vector.app",
+      "io.element.android.x",
+      "network.loki.messenger",
+      "chat.simplex.app",
+      "org.briarproject.briar.android",
+      "com.reddit.frontpage",
+      "com.linkedin.android",
+      "org.telegram.messenger.web" };
   private final Set<String> seen = new LinkedHashSet<>();
 
   @Override public void onNotificationPosted(StatusBarNotification s) {
     try {
-      int app = Arrays.asList(PKGS).indexOf(s.getPackageName());
-      if (app < 0 || !chosen(this).contains(s.getPackageName())) return;
+      String pkg = s.getPackageName();
+      if (pkg.equals(getPackageName())) return;
       Notification n = s.getNotification();
+      // any app that posts chat-style notifications is offered in the list, unticked
+      if (!Arrays.asList(PKGS).contains(pkg)
+          && (Notification.CATEGORY_MESSAGE.equals(n.category) || n.extras.containsKey(Notification.EXTRA_MESSAGES))) remember(this, pkg);
+      if (!chosen(this).contains(pkg)) return;
+      String app = name(this, pkg);
       if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
       Bundle x = n.extras;
       CharSequence title = x.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE);
@@ -50,23 +68,27 @@ public class Notif extends NotificationListenerService {
         for (Parcelable p : list) {
           Bundle m = (Bundle) p;
           CharSequence who = m.getCharSequence("sender");
-          add(app, String.valueOf(title), who == null ? "ខ្ញុំ" : who.toString(), m.getCharSequence("text"), m.getLong("time"));
+          String mime = m.getString("type");
+          String type = mime == null ? "text" : mime.startsWith("audio/") ? "audio" : mime.startsWith("video/") ? "video" : mime.startsWith("image/") ? "image" : "file";
+          CharSequence body = m.getCharSequence("text");
+          if ((body == null || body.length() == 0) && mime != null) body = "[" + type + "]";
+          add(app, String.valueOf(title), who == null ? "ខ្ញុំ" : who.toString(), body, m.getLong("time"), type);
         }
       } else if (Notification.CATEGORY_MESSAGE.equals(n.category)) {
-        add(app, String.valueOf(title), String.valueOf(title), x.getCharSequence(Notification.EXTRA_TEXT), n.when);
+        add(app, String.valueOf(title), String.valueOf(title), x.getCharSequence(Notification.EXTRA_TEXT), n.when, "text");
       }
     } catch (Exception ignore) {}
   }
 
-  private void add(int app, String chat, String from, CharSequence body, long time) throws Exception {
+  private void add(String app, String chat, String from, CharSequence body, long time, String type) throws Exception {
     if (body == null) return;
     String text = body.toString();
     if (text.matches("(?is).*(otp|code|password|verification|កូដ|ពាក្យសម្ងាត់).*") && text.matches("(?s).*\\d[\\d -]{2,}\\d.*")) return;
     String id = time + "|" + from + "|" + text;
     if (!seen.add(app + "|" + chat + "|" + id)) return;
     if (seen.size() > 500) { Iterator<String> i = seen.iterator(); i.next(); i.remove(); }
-    JSONObject o = new JSONObject().put("app", NAMES[app]).put("conversation_id", chat).put("conversation_name", chat)
-        .put("message_id", id).put("from", from).put("text", text).put("type", "text").put("media_files", new JSONArray())
+    JSONObject o = new JSONObject().put("app", app).put("conversation_id", chat).put("conversation_name", chat)
+        .put("message_id", id).put("from", from).put("text", text).put("type", type).put("media_files", new JSONArray())
         .put("timestamp", new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(new Date(time)))
         .put("cap", UUID.randomUUID().toString());
     append(this, o.toString());
@@ -74,6 +96,26 @@ public class Notif extends NotificationListenerService {
 
   private static Set<String> chosen(Context c) {
     return c.getSharedPreferences("vth", MODE_PRIVATE).getStringSet("notifApps", new HashSet<>());
+  }
+
+  private static String name(Context c, String pkg) {
+    int i = Arrays.asList(PKGS).indexOf(pkg);
+    if (i >= 0) return NAMES[i];
+    try {
+      android.content.pm.PackageManager pm = c.getPackageManager();
+      return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+    } catch (Exception e) { return pkg; }
+  }
+
+  private static Set<String> found(Context c) {
+    return c.getSharedPreferences("vth", MODE_PRIVATE).getStringSet("notifFound", new HashSet<>());
+  }
+
+  private static void remember(Context c, String pkg) {
+    if (found(c).contains(pkg)) return;
+    Set<String> set = new HashSet<>(found(c));
+    set.add(pkg);
+    c.getSharedPreferences("vth", MODE_PRIVATE).edit().putStringSet("notifFound", set).apply();
   }
 
   private static SecretKey key() throws Exception {
@@ -136,14 +178,29 @@ public class Notif extends NotificationListenerService {
 
   static void setup(Activity a) {
     Set<String> set = new HashSet<>(chosen(a));
-    boolean[] on = new boolean[PKGS.length];
-    for (int i = 0; i < PKGS.length; i++) on[i] = set.contains(PKGS[i]);
-    new AlertDialog.Builder(a).setTitle("កត់ត្រាសារពីកម្មវិធី")
-        .setMultiChoiceItems(NAMES, on, (d, i, v) -> { if (v) set.add(PKGS[i]); else set.remove(PKGS[i]); })
+    List<String> pkgs = new ArrayList<>(Arrays.asList(PKGS));
+    for (String p : found(a)) if (!pkgs.contains(p)) pkgs.add(p);
+    String[] names = new String[pkgs.size()];
+    boolean[] on = new boolean[pkgs.size()];
+    for (int i = 0; i < names.length; i++) {
+      names[i] = name(a, pkgs.get(i));
+      on[i] = set.contains(pkgs.get(i));
+    }
+    AlertDialog dialog = new AlertDialog.Builder(a).setTitle("កត់ត្រាសារពីកម្មវិធី")
+        .setMultiChoiceItems(names, on, (d, i, v) -> { if (v) set.add(pkgs.get(i)); else set.remove(pkgs.get(i)); })
+        .setNeutralButton("ជ្រើសទាំងអស់", null)
         .setNegativeButton("បោះបង់", null)
         .setPositiveButton("រក្សាទុក", (d, w) -> {
           a.getSharedPreferences("vth", MODE_PRIVATE).edit().putStringSet("notifApps", set).apply();
           a.startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
         }).show();
+    // set after show(), so that ticking everything does not close the list
+    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener((v) -> {
+      for (int i = 0; i < names.length; i++) {
+        on[i] = true;
+        set.add(pkgs.get(i));
+        dialog.getListView().setItemChecked(i, true);
+      }
+    });
   }
 }
