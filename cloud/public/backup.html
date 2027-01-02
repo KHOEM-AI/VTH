@@ -145,7 +145,7 @@ try { chosen = JSON.parse(localStorage.getItem("vth-months")) || []; } catch {}
   const box = $("months"), pick = document.createElement("select"), sum = document.createElement("p"), grids = {}, now = new Date();
   box.style.maxHeight = "none";
   const showSum = () => { sum.textContent = "បានរើស៖ " + (chosen.map((v) => v.split("-").reverse().join("/")).join(", ") || "ទាំងអស់"); };
-  for (let y = 2026; y <= now.getFullYear(); y++) {
+  for (let y = 2026; y <= 2050; y++) {
     pick.add(new Option("ឆ្នាំ " + y, y));
     const g = grids[y] = document.createElement("div");
     g.style.cssText = "grid-template-columns:repeat(4,1fr);gap:6px";
@@ -154,7 +154,7 @@ try { chosen = JSON.parse(localStorage.getItem("vth-months")) || []; } catch {}
       c.type = "checkbox";
       c.value = y + "-" + m;
       c.checked = chosen.includes(c.value);
-      c.disabled = new Date(y, m - 1) > now;
+      c.disabled = false;
       c.style.cssText = "width:auto;margin-right:6px";
       c.onchange = () => {
         chosen = [...box.querySelectorAll("input:checked")].map((x) => x.value);
