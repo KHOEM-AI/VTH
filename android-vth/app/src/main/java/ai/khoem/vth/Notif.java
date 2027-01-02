@@ -197,10 +197,28 @@ public class Notif extends NotificationListenerService {
     return new android.graphics.drawable.BitmapDrawable(c.getResources(), b);
   }
 
+  // this phone's own dialer and SMS app, plus the extra ones the owner uses
+  private static List<String> phoneApps(Context c) {
+    List<String> out = new ArrayList<>();
+    try {
+      Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+      for (android.content.pm.ResolveInfo r : c.getPackageManager().queryIntentActivities(main, 0)) {
+        String label = String.valueOf(r.loadLabel(c.getPackageManager()));
+        if (label.equalsIgnoreCase("#Messages") || label.equalsIgnoreCase("Contacts Home")) out.add(r.activityInfo.packageName);
+      }
+      android.telecom.TelecomManager t = (android.telecom.TelecomManager) c.getSystemService(Context.TELECOM_SERVICE);
+      if (t != null && t.getDefaultDialerPackage() != null) out.add(t.getDefaultDialerPackage());
+      String sms = android.provider.Telephony.Sms.getDefaultSmsPackage(c);
+      if (sms != null) out.add(sms);
+    } catch (Exception ignored) {}
+    return out;
+  }
+
   static void setup(Activity a) {
     Set<String> set = new HashSet<>(chosen(a));
     List<String> pkgs = new ArrayList<>(Arrays.asList(PKGS));
     for (String p : found(a)) if (!pkgs.contains(p)) pkgs.add(p);
+    for (String p : phoneApps(a)) { pkgs.remove(p); pkgs.add(0, p); }
     // apps on this phone come first
     pkgs.sort((x, y) -> Boolean.compare(installed(a, y), installed(a, x)));
     String[] names = new String[pkgs.size()];
