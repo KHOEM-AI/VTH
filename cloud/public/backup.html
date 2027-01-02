@@ -142,39 +142,36 @@ $("q").oninput = show;
 let chosen = [];
 try { chosen = JSON.parse(localStorage.getItem("vth-months")) || []; } catch {}
 {
-  const box = $("months"), pick = document.createElement("select"), sum = document.createElement("p"), grids = {}, now = new Date();
+  const box = $("months"), year = document.createElement("input"), grid = document.createElement("div"), sum = document.createElement("p"), clear = document.createElement("button");
   box.style.maxHeight = "none";
-  const showSum = () => { sum.textContent = "បានរើស៖ " + (chosen.map((v) => v.split("-").reverse().join("/")).join(", ") || "ទាំងអស់"); };
-  for (let y = 2026; y <= 2050; y++) {
-    pick.add(new Option("ឆ្នាំ " + y, y));
-    const g = grids[y] = document.createElement("div");
-    g.style.cssText = "grid-template-columns:repeat(4,1fr);gap:6px";
+  year.type = "number";
+  year.value = new Date().getFullYear();
+  grid.style.cssText = "display:grid;grid-template-columns:repeat(4,1fr);gap:6px";
+  const save = () => {
+    try { localStorage.setItem("vth-months", JSON.stringify(chosen)); } catch {}
+    sum.textContent = "បានរើស៖ " + (chosen.map((v) => v.split("-").reverse().join("/")).join(", ") || "ទាំងអស់");
+  };
+  const draw = () => {
+    const y = Number(year.value);
+    grid.replaceChildren();
+    if (!Number.isInteger(y) || y < 1970 || y > 9999) return;
     for (let m = 1; m <= 12; m++) {
-      const l = document.createElement("label"), c = document.createElement("input");
+      const l = document.createElement("label"), c = document.createElement("input"), v = y + "-" + m;
       c.type = "checkbox";
-      c.value = y + "-" + m;
-      c.checked = chosen.includes(c.value);
-      c.disabled = false;
+      c.checked = chosen.includes(v);
       c.style.cssText = "width:auto;margin-right:6px";
-      c.onchange = () => {
-        chosen = [...box.querySelectorAll("input:checked")].map((x) => x.value);
-        try { localStorage.setItem("vth-months", JSON.stringify(chosen)); } catch {}
-        showSum();
-      };
-      l.style.cssText = "padding:10px;background:#17293a;border-radius:8px;opacity:" + (c.disabled ? .4 : 1);
+      c.onchange = () => { chosen = chosen.filter((x) => x !== v); if (c.checked) chosen.push(v); save(); };
+      l.style.cssText = "padding:10px;background:#17293a;border-radius:8px";
       l.append(c, String(m));
-      g.append(l);
+      grid.append(l);
     }
-    box.append(g);
-  }
-  const showYear = () => { for (const y in grids) grids[y].style.display = y === pick.value ? "grid" : "none"; };
-  pick.style.cssText = "font-size:16px;padding:8px;margin:8px 0";
-  pick.value = now.getFullYear();
-  pick.onchange = showYear;
-  box.prepend(pick);
-  box.append(sum);
-  showYear();
-  showSum();
+  };
+  year.oninput = draw;
+  clear.textContent = "លុបការរើស";
+  clear.onclick = () => { chosen = []; save(); draw(); };
+  box.replaceChildren("វាយលេខឆ្នាំ", year, grid, sum, clear);
+  draw();
+  save();
 }
 const wanted = (t) => {
   const d = new Date(t);
