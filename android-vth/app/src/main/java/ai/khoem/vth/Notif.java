@@ -176,18 +176,56 @@ public class Notif extends NotificationListenerService {
     }
   }
 
+  private static boolean installed(Context c, String pkg) {
+    try { c.getPackageManager().getApplicationInfo(pkg, 0); return true; }
+    catch (Exception e) { return false; }
+  }
+
+  // the app's own icon from this phone; a plain letter for an app that is not installed
+  private static android.graphics.drawable.Drawable icon(Context c, String pkg, String name) {
+    try { return c.getPackageManager().getApplicationIcon(pkg); } catch (Exception ignored) {}
+    android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888);
+    android.graphics.Canvas canvas = new android.graphics.Canvas(b);
+    android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    paint.setColor(0xff4b5563);
+    canvas.drawCircle(48, 48, 48, paint);
+    paint.setColor(0xffffffff);
+    paint.setTextSize(48);
+    paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+    canvas.drawText(name.substring(0, name.offsetByCodePoints(0, 1)), 48, 65, paint);
+    return new android.graphics.drawable.BitmapDrawable(c.getResources(), b);
+  }
+
   static void setup(Activity a) {
     Set<String> set = new HashSet<>(chosen(a));
     List<String> pkgs = new ArrayList<>(Arrays.asList(PKGS));
     for (String p : found(a)) if (!pkgs.contains(p)) pkgs.add(p);
+    // apps on this phone come first
+    pkgs.sort((x, y) -> Boolean.compare(installed(a, y), installed(a, x)));
     String[] names = new String[pkgs.size()];
-    boolean[] on = new boolean[pkgs.size()];
+    android.graphics.drawable.Drawable[] icons = new android.graphics.drawable.Drawable[pkgs.size()];
+    int size = Math.round(36 * a.getResources().getDisplayMetrics().density);
     for (int i = 0; i < names.length; i++) {
       names[i] = name(a, pkgs.get(i));
-      on[i] = set.contains(pkgs.get(i));
+      icons[i] = icon(a, pkgs.get(i), names[i]);
+      icons[i].setBounds(0, 0, size, size);
     }
-    AlertDialog dialog = new AlertDialog.Builder(a).setTitle("កត់ត្រាសារពីកម្មវិធី")
-        .setMultiChoiceItems(names, on, (d, i, v) -> { if (v) set.add(pkgs.get(i)); else set.remove(pkgs.get(i)); })
+    AlertDialog.Builder builder = new AlertDialog.Builder(a).setTitle("កត់ត្រាសារពីកម្មវិធី");
+    android.widget.ListView list = new android.widget.ListView(builder.getContext());
+    list.setChoiceMode(android.widget.AbsListView.CHOICE_MODE_MULTIPLE);
+    list.setAdapter(new android.widget.ArrayAdapter<String>(builder.getContext(), android.R.layout.simple_list_item_multiple_choice, names) {
+      @Override public android.view.View getView(int i, android.view.View reuse, android.view.ViewGroup parent) {
+        android.widget.TextView row = (android.widget.TextView) super.getView(i, reuse, parent);
+        row.setCompoundDrawablesRelative(icons[i], null, null, null);
+        row.setCompoundDrawablePadding(size / 2);
+        return row;
+      }
+    });
+    for (int i = 0; i < names.length; i++) list.setItemChecked(i, set.contains(pkgs.get(i)));
+    list.setOnItemClickListener((parent, view, i, id) -> {
+      if (list.isItemChecked(i)) set.add(pkgs.get(i)); else set.remove(pkgs.get(i));
+    });
+    AlertDialog dialog = builder.setView(list)
         .setNeutralButton("ជ្រើសទាំងអស់", null)
         .setNegativeButton("បោះបង់", null)
         .setPositiveButton("រក្សាទុក", (d, w) -> {
@@ -197,9 +235,8 @@ public class Notif extends NotificationListenerService {
     // set after show(), so that ticking everything does not close the list
     dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener((v) -> {
       for (int i = 0; i < names.length; i++) {
-        on[i] = true;
         set.add(pkgs.get(i));
-        dialog.getListView().setItemChecked(i, true);
+        list.setItemChecked(i, true);
       }
     });
   }
