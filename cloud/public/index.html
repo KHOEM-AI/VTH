@@ -942,5 +942,8 @@ $("me").onclick = async () => {
   if (!r.ok) alert((await r.json()).error || "មិនបាន");
 };
 </script><script src="/vth-icons.js"></script>
-</body></html>
+<script>
+const callBox = document.getElementById("call");
+new MutationObserver(() => window.VTHApp?.setCall?.(!callBox.hidden)).observe(callBox, { attributes: true, attributeFilter: ["hidden"] });
+</script></body></html>
 

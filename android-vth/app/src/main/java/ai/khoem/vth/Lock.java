@@ -23,6 +23,11 @@ import javax.crypto.spec.PBEKeySpec;
 /** PIN screen laid over the app: on start, and after more than a minute in the background. */
 final class Lock implements Application.ActivityLifecycleCallbacks {
   private static final long GRACE = 60000;
+  static volatile boolean inCall = false;
+  private static volatile long ringUntil = 0;
+  private boolean change = false;
+
+  static void ringing() { ringUntil = SystemClock.elapsedRealtime() + 60000; }
   private final Activity app;
   private LinearLayout screen;
   private long left = 0;
@@ -76,7 +81,7 @@ final class Lock implements Application.ActivityLifecycleCallbacks {
   }
 
   private void show() {
-    if (screen != null) return;
+    if (screen != null || inCall || SystemClock.elapsedRealtime() < ringUntil) return;
     final boolean setup = !prefs().contains("hash");
     first = null;
     screen = new LinearLayout(app);
@@ -108,9 +113,37 @@ final class Lock implements Application.ActivityLifecycleCallbacks {
     });
     screen.addView(title, new LinearLayout.LayoutParams(-1, -2));
     screen.addView(pin, new LinearLayout.LayoutParams(600, -2));
+    if (!setup) {
+      android.widget.Button renew = new android.widget.Button(app);
+      renew.setText("ប្ដូរ PIN");
+      renew.setOnClickListener((v) -> { change = true; title.setText("វាយ PIN ចាស់"); });
+      screen.addView(renew, new LinearLayout.LayoutParams(-2, -2));
+      if (android.os.Build.VERSION.SDK_INT >= 28) {
+        android.widget.Button finger = new android.widget.Button(app);
+        finger.setText("ដោះដោយក្រយៅដៃ");
+        finger.setOnClickListener((v) -> finger(pin));
+        screen.addView(finger, new LinearLayout.LayoutParams(-2, -2));
+      }
+    }
     app.addContentView(screen, new ViewGroup.LayoutParams(-1, -1));
     pin.requestFocus();
     app.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+  }
+
+  @android.annotation.TargetApi(28)
+  private void finger(EditText pin) {
+    new android.hardware.biometrics.BiometricPrompt.Builder(app)
+        .setTitle("DATA STORAGE SYSTEM")
+        .setNegativeButton("ប្រើ PIN", app.getMainExecutor(), (d, w) -> {})
+        .build()
+        .authenticate(new android.os.CancellationSignal(), app.getMainExecutor(),
+            new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+              @Override public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult r) {
+                open = true;
+                change = false;
+                hide();
+              }
+            });
   }
 
   private void check(String value, TextView title, final EditText pin) {
@@ -131,6 +164,13 @@ final class Lock implements Application.ActivityLifecycleCallbacks {
       return;
     }
     wrong = 0;
+    if (change) {
+      change = false;
+      sp.edit().clear().apply();
+      hide();
+      show();
+      return;
+    }
     open = true;
     ((android.view.inputmethod.InputMethodManager) app.getSystemService(Activity.INPUT_METHOD_SERVICE))
         .hideSoftInputFromWindow(pin.getWindowToken(), 0);

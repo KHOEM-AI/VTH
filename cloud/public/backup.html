@@ -22,6 +22,9 @@ ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#
 <label class="f">ភ្ជាប់ Media ពី Telegram<input id="tgmedia" type="file" multiple hidden></label>
 <label class="f">នាំចូលពី WhatsApp (.txt)<input id="wafile" type="file" accept=".txt,text/plain" hidden></label>
 <button id="chatbk">Backup សារឆាត VTH</button>
+<button id="gallery">Backup រូប និងវីដេអូទាំងអស់</button>
+<label id="autoRow"><input id="auto" type="checkbox" style="width:auto"> Backup ស្វ័យប្រវត្តិ ពេលបើកទំព័រនេះ (ម្ដង/ថ្ងៃ)</label>
+<button id="newpw">ប្ដូរ password Backup</button>
 <input id="q" placeholder="ស្វែងរកឈ្មោះ ឬកាលបរិច្ឆេទ"><ul id="list"></ul></div>
 <script src="/tg.js"></script>
 <script src="/wa.js"></script>
@@ -58,7 +61,7 @@ async function ready(raw) {
   master = raw;
   aes = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
   mac = await crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  $("lock").hidden = true; $("main").hidden = false; say(""); await refresh(); run(loadPast);
+  $("lock").hidden = true; $("main").hidden = false; say(""); await refresh(); await auto(); run(loadPast);
   if (app?.readData) { queue = ["contacts", "sms", "calls"].filter((k) => items.some((i) => i.name.startsWith(k + "."))).concat("notif"); next(); }
 }
 async function unlock(recovery) {
@@ -105,7 +108,7 @@ function show() {
     return li;
   }));
 }
-async function backup(name, blob) {
+async function backup(name, blob, src) {
   if (blob.size > MAX) throw new Error(name + "៖ ធំជាង 25 MB");
   const data = await blob.arrayBuffer(), id = hex(await crypto.subtle.sign("HMAC", mac, data));
   if (items.some((i) => i.id === id)) return void say(name + "៖ មានរួចហើយ");
@@ -114,7 +117,7 @@ async function backup(name, blob) {
     say(`${name} ${n + 1}/${parts}`);
     await api(`part?id=${id}&n=${n}`, { method: "POST", body: await seal(aes, data.slice(n * PART, (n + 1) * PART), id + ":" + n) });
   }
-  const meta = b64(await seal(aes, enc.encode(JSON.stringify({ name, type: blob.type })), id));
+  const meta = b64(await seal(aes, enc.encode(JSON.stringify({ name, type: blob.type, src })), id));
   await api("commit", { method: "POST", body: JSON.stringify({ id, meta, size: data.byteLength, parts }) });
   say("✔ " + name);
   return true;
@@ -127,6 +130,7 @@ async function restore(i) {
   }
   const blob = new Blob(chunks, { type: i.type });
   if (hex(await crypto.subtle.sign("HMAC", mac, await blob.arrayBuffer())) !== i.id) throw new Error("ឯកសារខូច");
+  if (app?.importContacts && i.name === "contacts.vcf" && confirm("បញ្ចូលទំនាក់ទំនងទៅទូរសព្ទផ្ទាល់?")) { app.importContacts(await blob.text()); return say(""); }
   if (app?.saveB64) { app.saveB64(i.name, b64(await blob.arrayBuffer())); return say(""); }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob); a.download = i.name; a.click(); say("✔");
@@ -407,5 +411,41 @@ pwEye.onclick = () => {
   $("pw").type = $("pw2").type = showing ? "text" : "password";
   pwEye.textContent = showing ? "លាក់ password" : "បង្ហាញ password";
 };
+// ---- gallery, auto backup, contacts, password ----
+const ask = (name, start) => new Promise((ok) => { window[name] = ok; start(); });
+async function gallery() {
+  const list = await ask("vthMedia", () => app.media());
+  let n = 0;
+  for (const [uri, name, size, type] of list) {
+    const src = "m:" + uri.split("/").pop() + ":" + size;
+    if (size > MAX || items.some((i) => i.src === src)) continue;
+    say(`រូប/វីដេអូ ${++n}៖ ${name}`);
+    const data = await ask("vthMediaData", () => app.mediaRead(uri));
+    if (data) { await backup(name, new Blob([un64(data)], { type }), src); items.push({ src, id: "" }); }
+  }
+  say("✔ រូប/វីដេអូថ្មី " + n);
+}
+async function auto() {
+  if (!app?.readData || localStorage.getItem("vth-auto") !== "1" || Date.now() - Number(localStorage.getItem("vth-auto-at")) < 864e5) return;
+  for (const kind of ["contacts", "sms", "calls"]) {
+    const text = await new Promise((ok) => { const old = window.vthData; window.vthData = (k, t) => { window.vthData = old; ok(t); }; app.readData(kind); });
+    if (text !== null) await backup(kind + (kind === "contacts" ? ".vcf" : ".csv"), new Blob([text], { type: "text/plain" }));
+  }
+  if (app.media) await gallery();
+  localStorage.setItem("vth-auto-at", Date.now());
+  await refresh();
+}
+$("auto").checked = localStorage.getItem("vth-auto") === "1";
+$("auto").onchange = () => { localStorage.setItem("vth-auto", $("auto").checked ? "1" : "0"); run(auto); };
+$("gallery").onclick = () => run(async () => { await gallery(); await refresh(); });
+if (!app?.media) $("gallery").hidden = $("autoRow").hidden = true;
+$("newpw").onclick = () => run(async () => {
+  const pw = prompt("password Backup ថ្មី (10 តួ+)") || "";
+  if (pw.length < 10 || prompt("វាយម្ដងទៀត") !== pw) return say("មិនត្រឹមត្រូវ");
+  const k = JSON.parse((await (await api("list")).json()).key);
+  k.pw = b64(await seal(await derive(pw, un64(k.salt)), master, "pw"));
+  await api("rekey", { method: "POST", body: JSON.stringify(k) });
+  say("✔ បានប្ដូរ password");
+});
 </script><script src="vth-icons.js"></script>
 </body></html>

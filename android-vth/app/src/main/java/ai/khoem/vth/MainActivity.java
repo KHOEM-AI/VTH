@@ -570,12 +570,98 @@ public class MainActivity extends Activity {
     }
   }
 
+  /** Gallery and contacts for the Backup Center (chat server page only). */
+  private boolean need(String... perms) {
+    for (String p : perms)
+      if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) {
+        requestPermissions(perms, 4);
+        toast("ចុច Allow រួចចុចម្ដងទៀត");
+        return true;
+      }
+    return false;
+  }
+
+  private void call(final String fn, final String args) {
+    runOnUiThread(() -> { if (fromChat()) web.evaluateJavascript("window." + fn + "&&window." + fn + "(" + args + ")", null); });
+  }
+
+  private void media() {
+    runOnUiThread(() -> {
+      if (!fromChat()) return;
+      if (Build.VERSION.SDK_INT >= 33 ? need("android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO")
+          : need(Manifest.permission.READ_EXTERNAL_STORAGE)) return;
+      new Thread(() -> {
+        org.json.JSONArray list = new org.json.JSONArray();
+        Uri[] roots = { MediaStore.Images.Media.EXTERNAL_CONTENT_URI, MediaStore.Video.Media.EXTERNAL_CONTENT_URI };
+        for (Uri root : roots)
+          try (android.database.Cursor c = getContentResolver().query(root, new String[] { "_id", "_display_name", "_size", "mime_type" }, null, null, "date_added DESC")) {
+            while (c != null && c.moveToNext())
+              list.put(new org.json.JSONArray().put(android.content.ContentUris.withAppendedId(root, c.getLong(0)).toString())
+                  .put(c.getString(1)).put(c.getLong(2)).put(c.getString(3)));
+          } catch (Exception ignore) {}
+        call("vthMedia", list.toString());
+      }).start();
+    });
+  }
+
+  private void mediaRead(final String uri) {
+    if (uri == null || !uri.startsWith("content://media/")) return;
+    new Thread(() -> {
+      String data = "null";
+      try (java.io.InputStream in = getContentResolver().openInputStream(Uri.parse(uri))) {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[65536];
+        for (int n; (n = in.read(buf)) > 0 && out.size() <= 26214400; ) out.write(buf, 0, n);
+        if (out.size() <= 26214400) data = "\"" + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP) + "\"";
+      } catch (Exception ignore) {}
+      call("vthMediaData", data);
+    }).start();
+  }
+
+  /** adds the contacts of a backup that are not on this phone yet */
+  private void contacts(final String vcf) {
+    runOnUiThread(() -> {
+      if (!fromChat() || need(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)) return;
+      new Thread(() -> {
+        try {
+          java.util.HashSet<String> have = new java.util.HashSet<>();
+          try (android.database.Cursor c = getContentResolver().query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI, new String[] { "data1" }, null, null, null)) {
+            while (c != null && c.moveToNext()) have.add(String.valueOf(c.getString(0)).replaceAll("[^0-9+]", ""));
+          }
+          int added = 0;
+          String name = "";
+          for (String line : vcf.split("\n")) {
+            if (line.startsWith("FN:")) name = line.substring(3).trim();
+            if (!line.startsWith("TEL:") || !have.add(line.substring(4).replaceAll("[^0-9+]", ""))) continue;
+            java.util.ArrayList<android.content.ContentProviderOperation> ops = new java.util.ArrayList<>();
+            ops.add(android.content.ContentProviderOperation.newInsert(android.provider.ContactsContract.RawContacts.CONTENT_URI)
+                .withValue("account_type", null).withValue("account_name", null).build());
+            String[][] rows = { { "vnd.android.cursor.item/name", name }, { "vnd.android.cursor.item/phone_v2", line.substring(4).trim() } };
+            for (String[] r : rows)
+              ops.add(android.content.ContentProviderOperation.newInsert(android.provider.ContactsContract.Data.CONTENT_URI)
+                  .withValueBackReference("raw_contact_id", 0).withValue("mimetype", r[0]).withValue("data1", r[1])
+                  .withValue("data2", r[0].endsWith("phone_v2") ? "2" : r[1]).build());
+            getContentResolver().applyBatch(android.provider.ContactsContract.AUTHORITY, ops);
+            added++;
+          }
+          toast("✔ បានបន្ថែមទំនាក់ទំនង " + added);
+        } catch (Exception e) {
+          toast("មិនបាន៖ " + e.getClass().getSimpleName());
+        }
+      }).start();
+    });
+  }
+
   /** Save/Share buttons of the chat page. Files are only ever fetched from the address of the page that is open. */
   private class Bridge {
     @JavascriptInterface public void save(String path, String name) { file(path, name, false, ""); }
     @JavascriptInterface public void share(String path, String name, String text) { file(path, name, true, text); }
     @JavascriptInterface public void pickContact() { pick(); }
     @JavascriptInterface public void readData(String kind) { read(kind); }
+    @JavascriptInterface public void media() { MainActivity.this.media(); }
+    @JavascriptInterface public void mediaRead(String uri) { if (fromChat()) MainActivity.this.mediaRead(uri); }
+    @JavascriptInterface public void importContacts(String vcf) { contacts(vcf); }
+    @JavascriptInterface public void setCall(boolean on) { Lock.inCall = on; }
     @JavascriptInterface public void saveB64(String name, String data) { store(name, data); }
     @JavascriptInterface public void callPhone(String number) { phone(number, null); }
     @JavascriptInterface public void sendSms(String number, String text) { phone(number, text == null ? "" : text); }

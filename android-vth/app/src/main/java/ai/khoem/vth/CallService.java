@@ -101,6 +101,7 @@ public class CallService extends Service {
       }
       JSONObject o = new JSONObject(out.toString("UTF-8"));
       if (o.has("id")) {
+        Lock.ringing();
         if (o.optLong("t") != sp.getLong("rung", 0)) {
           sp.edit().putLong("rung", o.optLong("t")).apply();
           if (!visible) {

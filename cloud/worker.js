@@ -303,7 +303,17 @@ export default {
       await db("INSERT INTO push VALUES(?1,?2) ON CONFLICT(endpoint) DO UPDATE SET name=?2", endpoint, name).run();
       return json({});
     }
-    if (path === "/ice") return json([{ urls: "stun:stun.l.google.com:19302" }, ...JSON.parse(env.TURN || "[]")]);
+    if (path === "/ice") {
+      const base = [{ urls: "stun:stun.l.google.com:19302" }, ...JSON.parse(env.TURN || "[]")];
+      try {
+        const cfg = Object.fromEntries((await db("SELECT k,v FROM config WHERE k IN ('TURN_ID','TURN_TOKEN')").all()).results.map((r) => [r.k, r.v]));
+        if (cfg.TURN_ID && cfg.TURN_TOKEN) {
+          const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${cfg.TURN_ID}/credentials/generate-ice-servers`, { method: "POST", headers: { Authorization: "Bearer " + cfg.TURN_TOKEN, "Content-Type": "application/json" }, body: '{"ttl":86400}' });
+          if (r.ok) base.push(...[(await r.json()).iceServers].flat().map((s) => ({ ...s, urls: [s.urls].flat().filter((u) => !u.includes(":53")) })));
+        }
+      } catch { /* calls still try a direct connection */ }
+      return json(base);
+    }
     if (path.startsWith("/backup/")) {
       const QUOTA = 100 * 1048576, id = url.searchParams.get("id") || "", n = Number(url.searchParams.get("n"));
       const used = async () => (await db("SELECT COALESCE(SUM(LENGTH(data)),0) s FROM bk_parts WHERE name=?", name).first()).s;
@@ -320,6 +330,12 @@ export default {
         const t = await req.text();
         if (t.length > 2000) return json({}, 413);
         if (!(await db("INSERT OR IGNORE INTO bk_key VALUES(?,?)", name, t).run()).meta.changes) return json({ error: "មាន password Backup រួចហើយ សូមចុច បើក ម្ដងទៀត" }, 409);
+        return json({});
+      }
+      if (path === "/backup/rekey") {
+        const t = await req.text();
+        if (t.length > 2000 || !t.includes('"rc"')) return json({}, 400);
+        await db("UPDATE bk_key SET data=? WHERE name=?", t, name).run();
         return json({});
       }
       if (path === "/backup/part") {
