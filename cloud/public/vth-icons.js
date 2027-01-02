@@ -36,8 +36,27 @@
     const hit = PICK.find(x => b.textContent.includes(x[0])) || WORD.find(x => b.textContent === x[0]);
     return hit ? hit[1] : "";
   };
+  // រូបតំណាងកម្មវិធីផ្ញើសារ៖ ឯកសារ SVG ក្នុង icons/ (មកពី Simple Icons)
+  const APPS = ["Telegram", "WhatsApp", "Messenger", "Instagram", "LINE", "Viber", "WeChat", "Signal", "Zalo"];
+  const logo = (app, gap) => {
+    const i = new Image();
+    i.className = "vi"; i.alt = i.title = app; i.src = "icons/" + app.toLowerCase() + ".svg";
+    i.width = i.height = 22; i.style.cssText = "filter:invert(1);vertical-align:-5px;" + gap;
+    i.onerror = () => i.replaceWith(app === "Zalo" ? "Zalo" : "");
+    return i;
+  };
+  const row = () => {
+    const pickBtn = document.querySelector('[data-k="notifsetup"]');
+    if (!pickBtn || document.getElementById("apps")) return;
+    const d = document.createElement("div");
+    d.id = "apps"; d.style.cssText = "display:flex;flex-wrap:wrap;gap:14px;justify-content:center;align-items:center;margin:10px 0";
+    d.append(...APPS.map(a => logo(a, "")));
+    pickBtn.after(d);
+  };
   const add = () => document.querySelectorAll("button, label").forEach(b => {
-    if (b.querySelector("svg")) return;
+    if (b.querySelector("svg, img.vi")) return;
+    const app = document.getElementById("phone") && APPS.find(x => b.textContent.includes(x));
+    if (app) return b.prepend(logo(app, "margin-right:8px"));
     const name = pick(b);
     if (!name) return;
     if (b.id === "replyx") b.textContent = "";
@@ -45,5 +64,6 @@
     b.insertAdjacentHTML("afterbegin", '<svg class="vi" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-5px;' + gap + '" aria-hidden="true">' + P[name] + '</svg>');
   });
   new MutationObserver(add).observe(document.body, { childList: true, subtree: true });
+  row();
   add();
 })();
