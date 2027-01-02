@@ -340,13 +340,13 @@ $("hist").onclick = () => run(loadPast);
 $("hq").oninput = drawPast;
 const pwEye = document.createElement("button");
 pwEye.type = "button";
-pwEye.textContent = "👁 បង្ហាញ password";
+pwEye.textContent = "បង្ហាញ password";
 $("pw").autocapitalize = "none";
 $("pw2").after(pwEye);
 pwEye.onclick = () => {
   const showing = $("pw").type === "password";
   $("pw").type = $("pw2").type = showing ? "text" : "password";
-  pwEye.textContent = showing ? "🙈 លាក់ password" : "👁 បង្ហាញ password";
+  pwEye.textContent = showing ? "លាក់ password" : "បង្ហាញ password";
 };
 </script><script src="vth-icons.js"></script>
 </body></html>
