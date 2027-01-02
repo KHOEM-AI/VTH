@@ -3,7 +3,11 @@
 <style>:root{color-scheme:dark}body{margin:0;padding:16px;background:#0b1620;color:#eee;font-family:sans-serif}
 input,button,.f{box-sizing:border-box;width:100%;font-size:16px;padding:12px;margin:5px 0;border:0;border-radius:10px}
 button,.f{background:#22384d;color:#eee;display:block;text-align:center}li{list-style:none;background:#17293a;border-radius:10px;padding:8px;margin:6px 0;overflow-wrap:anywhere}
-ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#msg{min-height:1.4em;color:#ffd479}</style></head><body>
+ul{padding:0}li button{width:auto;margin-right:6px;padding:8px}a{color:#7cc4ff}#msg{min-height:1.4em;color:#ffd479}
+li.mi{position:relative;padding-right:46px}
+li .mn{position:absolute;top:6px;right:6px;width:auto;margin:0;padding:6px;background:none;color:#cfe3f5}
+li .mm{position:absolute;top:42px;right:8px;z-index:5;min-width:130px;padding:4px;background:#0f1d2a;border:1px solid #2c4a66;border-radius:10px;box-shadow:0 4px 14px #000a}
+li .mm button{width:100%;margin:2px 0;text-align:left;background:#17293a}</style></head><body>
 <a href="/">← ឆាត</a><h2>Backup Center</h2><p id="msg"></p>
 <div id="lock"><input id="pw" type="password" placeholder="Password សម្រាប់ Backup (10 តួ+)" autocomplete="off">
 <input id="pw2" type="password" placeholder="វាយ password ម្ដងទៀត" autocomplete="off" autocapitalize="none" hidden>
@@ -34,6 +38,52 @@ const PART = 1000000, MAX = 25 * 1024 * 1024, app = window.VTHApp;
 let master, aes, mac, items = [], queue = [];
 const next = () => { const k = queue.shift(); if (k) app.readData(k); else if (aes) run(loadPast); };
 const say = (t) => { $("msg").textContent = t; };
+// ---- ☰ menu on every row: share, copy, delete ----
+const BARS = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" style="stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;display:block"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+let menuEl = null;
+function closeMenu() { menuEl?.remove(); menuEl = null; }
+document.addEventListener("click", closeMenu);
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); }
+  catch (e) { const a = document.createElement("textarea"); a.value = t; document.body.append(a); a.select(); document.execCommand("copy"); a.remove(); }
+  say("✔ បានចម្លង");
+}
+async function shareText(t) {
+  if (app?.shareText) return app.shareText(t);
+  if (navigator.share) { try { return await navigator.share({ text: t }); } catch (e) { return; } }
+  await copyText(t);
+}
+// text may be a string or a function that returns (a promise of) the text
+function rowMenu(li, text, onDelete) {
+  li.classList.add("mi");
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "mn"; b.setAttribute("aria-label", "ម៉ឺនុយ"); b.innerHTML = BARS;
+  b.onclick = (e) => {
+    e.stopPropagation();
+    const was = menuEl && menuEl.parentNode === li;
+    closeMenu();
+    if (was) return;
+    const m = document.createElement("div");
+    m.className = "mm";
+    const item = (label, fn) => {
+      const x = document.createElement("button");
+      x.type = "button"; x.textContent = label;
+      x.onclick = (ev) => { ev.stopPropagation(); closeMenu(); run(fn); };
+      m.append(x);
+    };
+    const get = async () => String(typeof text === "function" ? await text() : text);
+    item("ចែករំលែក", async () => shareText(await get()));
+    item("ចម្លង", async () => copyText(await get()));
+    item("លុប", async () => onDelete());
+    li.append(m);
+    menuEl = m;
+  };
+  li.append(b);
+}
+// a history line is hidden on this phone only; the backup itself keeps it
+const hh = (s) => { let x = 5381; for (let k = 0; k < s.length; k++) x = (x * 33 ^ s.charCodeAt(k)) >>> 0; return x.toString(36) + s.length; };
+const hiddenSet = () => { try { return new Set(JSON.parse(localStorage.getItem("vthHide") || "[]")); } catch (e) { return new Set(); } };
+function hideLine(r) { const s = hiddenSet(); s.add(hh(r)); localStorage.setItem("vthHide", JSON.stringify([...s])); drawPast(); }
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 const b64 = (b) => { let s = ""; const a = new Uint8Array(b); for (let i = 0; i < a.length; i += 32768) s += String.fromCharCode(...a.subarray(i, i + 32768)); return btoa(s); };
 const un64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -104,7 +154,12 @@ function show() {
     get.textContent = "ស្ដារ"; del.textContent = "លុប";
     get.onclick = () => run(() => restore(i));
     del.onclick = () => confirm("លុប Backup នេះជាអចិន្ត្រៃយ៍?") && run(async () => { await api("delete?id=" + i.id, { method: "POST" }); await refresh(); });
-    li.append(document.createElement("br"), get, del);
+    li.append(document.createElement("br"), get);
+    rowMenu(li, async () => {
+      const d = `${i.name} · ${(i.size / 1024).toFixed(0)} KB · ${new Date(i.t).toLocaleString()}`;
+      if (i.size > 100000 || !/^(text\/|application\/json)/.test(i.type || "")) return d;
+      return d + "\n" + await readText(i);
+    }, () => del.onclick());
     return li;
   }));
 }
@@ -230,7 +285,7 @@ function rows(name, s) {
 }
 function drawPast() {
   const q = $("hq").value.toLowerCase();
-  $("hl").replaceChildren(...past.filter(([r]) => r.toLowerCase().includes(q)).slice(0, 1000).map(([r, gone, media]) => {
+  $("hl").replaceChildren(...past.filter(([r]) => r.toLowerCase().includes(q) && !hiddenSet().has(hh(r))).slice(0, 1000).map(([r, gone, media]) => {
     const li = document.createElement("li");
     li.textContent = (gone ? "🗑 " : "") + r;
     for (const id of media) {
@@ -241,6 +296,7 @@ function drawPast() {
       b.onclick = () => run(() => restore(i));
       li.append(b);
     }
+    rowMenu(li, r, () => confirm("លាក់ប្រវត្តិនេះពីបញ្ជី? (នៅក្នុង Backup នៅដដែល)") && hideLine(r));
     return li;
   }));
 }
